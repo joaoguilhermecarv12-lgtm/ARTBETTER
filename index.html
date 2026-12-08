@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ARTBETTER</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Plus+Jakarta+Sans:wght@400;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="grain"></div>
+
+  <header class="nav">
+    <a class="logo" href="/"><span>ART</span><b>BETTER</b></a>
+    <nav class="tabs">
+      <button class="tab active" data-tab="inicio">Início</button>
+      <button class="tab" data-tab="animes">Animes</button>
+      <button class="tab" data-tab="desenhos">Desenhos</button>
+      <button class="tab" data-tab="lista">Minha Lista</button>
+    </nav>
+    <div class="nav-right">
+      <span class="api" id="api-status"><i></i><em>Verificando…</em></span>
+      <input id="busca" class="search" type="search" placeholder="Buscar animes e desenhos" autocomplete="off">
+      <div class="avatar">AB</div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="hero">
+      <div class="aura"></div>
+      <div class="hero-bg" id="hero-bg"></div>
+      <div class="hero-content" id="hero-content"></div>
+    </section>
+    <div id="view"></div>
+  </main>
+
+  <div class="modal" id="modal" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title">
+      <button class="close" id="m-close" aria-label="Fechar">✕</button>
+      <div class="player"><video id="video" controls playsinline></video></div>
+      <div class="sheet-body">
+        <p class="hint" id="hint"></p>
+        <h2 id="m-title"></h2>
+        <div class="badges" id="m-badges"></div>
+        <p class="sinopse" id="m-sinopse"></p>
+        <div class="row-ctrl">
+          <select id="m-season" aria-label="Temporada"></select>
+          <button class="btn btn-s" id="m-fav">+ Minha Lista</button>
+        </div>
+        <div class="eps" id="m-eps"></div>
+        <div class="filters" id="m-filters">
+          <button class="chip active" data-f="todos">Todas</button>
+          <button class="chip" data-f="Dublado">Dublado PT-BR</button>
+          <button class="chip" data-f="Legendado">Legendado</button>
+        </div>
+        <p class="status" id="m-status">Escolha um episódio para ver as fontes.</p>
+        <div class="sources" id="m-sources"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
