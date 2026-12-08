@@ -1,6 +1,9 @@
 // Troque pela URL pública do seu backend no Render (ex.: https://artbetter-api.onrender.com)
 const API_URL = "http://localhost:5000";
 
+const SESSAO = (() => { try { return JSON.parse(localStorage.getItem("ab_user")); } catch { return null; } })();
+if (!SESSAO && localStorage.getItem("ab_convidado") !== "1") location.replace("login.html");
+
 fetch(`${API_URL}/ping`).then((r) => setStatus(r.ok)).catch(() => setStatus(false));
 
 const $ = (s) => document.querySelector(s);
@@ -395,4 +398,25 @@ $("#busca").addEventListener("input", (e) => {
   try { const l = await api("/api/lista"); lembrar(l); lista = new Set(l.map((i) => i.tmdb_id)); } catch {}
   try { await loadInicio(); }
   catch { showGrid("Não foi possível carregar", [], "Verifique se o backend está no ar e se API_URL aponta para ele. No plano gratuito do Render, a primeira chamada pode demorar cerca de um minuto."); }
+})();
+
+/* ---------- Conta ---------- */
+(() => {
+  const a = document.querySelector(".avatar");
+  a.tabIndex = 0;
+  a.setAttribute("role", "button");
+  a.style.cursor = "pointer";
+  if (SESSAO) {
+    a.textContent = (SESSAO.nome || "AB").trim().slice(0, 2).toUpperCase();
+    a.title = `${SESSAO.nome} · clique para sair`;
+  } else a.title = "Entrar na sua conta";
+  const acao = () => {
+    if (!SESSAO) return (location.href = "login.html");
+    if (confirm("Sair da conta?")) {
+      ["ab_token", "ab_user", "ab_convidado"].forEach((k) => localStorage.removeItem(k));
+      location.href = "login.html";
+    }
+  };
+  a.addEventListener("click", acao);
+  a.addEventListener("keydown", (e) => { if (e.key === "Enter") acao(); });
 })();
