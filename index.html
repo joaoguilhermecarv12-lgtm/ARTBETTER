@@ -15,11 +15,11 @@
   <header class="nav">
     <a class="logo" href="/"><span>ART</span><b>BETTER</b></a>
     <nav class="tabs" id="navTabs">
-      <button class="tab active" data-tab="inicio">Início</button>
-      <button class="tab" data-tab="animes">Animes</button>
-      <button class="tab" data-tab="desenhos">Desenhos</button>
-      <button class="tab" data-tab="lista">Minha Lista</button>
-      <button class="tab" data-tab="watched">Assistidos</button>
+      <button class="tab nav-tab active" data-tab="inicio">Início</button>
+      <button class="tab nav-tab" data-tab="animes">Animes</button>
+      <button class="tab nav-tab" data-tab="desenhos">Desenhos</button>
+      <button class="tab nav-tab" data-tab="lista">Minha Lista</button>
+      <button class="tab nav-tab" data-tab="watched">Assistidos</button>
     </nav>
     <div class="nav-right">
       <span class="api" id="api-status"><i></i><em>Verificando…</em></span>
@@ -39,16 +39,16 @@
 
   <div class="modal" id="modal" aria-hidden="true">
     <div class="sheet detail-modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
-      <button class="close" id="m-close" aria-label="Fechar">✕</button>
+      <button class="close modal-close" id="m-close" aria-label="Fechar">✕</button>
       <div class="player player-stage"><video id="video" controls playsinline></video></div>
       <div class="sheet-body modal-body">
         <p class="hint" id="hint"></p>
 
         <div class="stream-toolbar">
           <div class="filters" id="m-filters">
-            <button class="chip active" data-f="todos">Todas</button>
-            <button class="chip" data-f="Dublado">Dublado PT-BR</button>
-            <button class="chip" data-f="Legendado">Legendado</button>
+            <button class="chip stream-chip active" data-f="todos">Todas</button>
+            <button class="chip stream-chip" data-f="Dublado">Dublado PT-BR</button>
+            <button class="chip stream-chip" data-f="Legendado">Legendado</button>
           </div>
           <p class="status" id="m-status">Escolha um episódio para ver as fontes.</p>
           <div class="sources" id="m-sources"></div>
@@ -65,8 +65,8 @@
         </div>
 
         <div class="row-ctrl">
-          <select id="m-season" aria-label="Temporada"></select>
-          <button class="btn btn-s" id="m-fav">+ Minha Lista</button>
+          <select class="season-select" id="m-season" aria-label="Temporada"></select>
+          <button class="btn btn-s btn-secondary" id="m-fav">+ Minha Lista</button>
         </div>
         <div class="eps" id="modalEpisodes"></div>
 

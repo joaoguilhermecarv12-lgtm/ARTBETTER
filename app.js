@@ -1,5 +1,11 @@
 // Troque pela URL pública do seu backend no Render (ex.: https://artbetter-api.onrender.com)
 const API_URL = "http://localhost:5000";
+// Chaves do TMDB usadas só quando o backend está offline (leitura do catálogo). Atenção: ficam visíveis no navegador.
+const TMDB_API_KEY = "06a41b8edfccb6e825c9f1e51e26f59a";
+const TMDB_READ_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIwNmE0MWI4ZWRmY2NiNmU4MjVjOWYxZTUxZTI2ZjU5YSIsIm5iZiI6MTc5NjY5NzM0My44LCJzdWIiOiI2YjE3NmNmZjUwODcxNTY5NWMzYmYwODYiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.FdEoLMxRu8tnAt_0iBv3Leh1H6aqdngsXVB-p1DKR6o";
+const TMDB_BASE_URL = "https://api.themoviedb.org/3";
+const TMDB_IMG_W500 = "https://image.tmdb.org/t/p/w500";
+const TMDB_IMG_ORIGINAL = "https://image.tmdb.org/t/p/original";
 
 const SESSAO = (() => { try { return JSON.parse(localStorage.getItem("ab_user")); } catch { return null; } })();
 if (!SESSAO && localStorage.getItem("ab_convidado") !== "1") location.replace("login.html");
@@ -44,11 +50,65 @@ function setStatus(on) {
   el.classList.toggle("on", on);
   el.querySelector("em").textContent = on ? "API Online" : "Modo Local";
 }
-function offline(path, opts, err) {
+async function tmdbGet(path, params = {}) {
+  const u = new URL(TMDB_BASE_URL + path);
+  u.searchParams.set("language", "pt-BR");
+  Object.entries(params).forEach(([k, v]) => u.searchParams.set(k, v));
+  const init = {};
+  if (TMDB_READ_TOKEN) init.headers = { Authorization: `Bearer ${TMDB_READ_TOKEN}` };
+  else u.searchParams.set("api_key", TMDB_API_KEY);
+  const r = await fetch(u, init);
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+function tmdbMapear(it) {
+  return {
+    tmdb_id: it.id,
+    titulo: it.name || it.original_name || "",
+    sinopse: it.overview || "",
+    nota: Math.round((it.vote_average || 0) * 10) / 10,
+    ano: (it.first_air_date || "").slice(0, 4),
+    capa: it.poster_path ? `${TMDB_IMG_W500}${it.poster_path}` : null,
+    banner: it.backdrop_path ? `${TMDB_IMG_ORIGINAL}${it.backdrop_path}` : null,
+    categoria: it.original_language === "ja" ? "Anime" : "Desenho",
+  };
+}
+async function tmdbCatalogo(u) {
+  const q = (u.searchParams.get("q") || "").trim();
+  const cat = (u.searchParams.get("categoria") || "").toLowerCase();
+  const pagina = u.searchParams.get("pagina") || "1";
+  let results;
+  if (q) {
+    const d = await tmdbGet("/search/tv", { query: q, page: pagina });
+    results = d.results.filter((r) => (r.genre_ids || []).includes(16));
+  } else {
+    const extra = cat === "anime" ? { with_original_language: "ja" } : {};
+    const d = await tmdbGet("/discover/tv", { with_genres: 16, sort_by: "popularity.desc", page: pagina, ...extra });
+    results = d.results;
+  }
+  let itens = results.map(tmdbMapear);
+  if (cat === "anime") itens = itens.filter((i) => i.categoria === "Anime");
+  else if (cat === "desenho") itens = itens.filter((i) => i.categoria === "Desenho");
+  return itens;
+}
+async function tmdbDetalhes(id) {
+  const serie = await tmdbGet(`/tv/${id}`);
+  const ext = await tmdbGet(`/tv/${id}/external_ids`);
+  return {
+    ...tmdbMapear(serie),
+    imdb_id: ext.imdb_id || null,
+    temporadas: (serie.seasons || [])
+      .filter((s) => s.season_number > 0 && s.episode_count > 0)
+      .map((s) => ({ numero: s.season_number, nome: s.name, episodios: s.episode_count })),
+  };
+}
+const temTmdb = () => !!(TMDB_API_KEY || TMDB_READ_TOKEN);
+async function offline(path, opts, err) {
   const u = new URL(path, "http://x");
   const m = (opts && opts.method) || "GET";
   const body = opts && opts.body ? JSON.parse(opts.body) : {};
   if (u.pathname === "/api/catalogo") {
+    if (temTmdb()) { try { return await tmdbCatalogo(u); } catch {} }
     const q = (u.searchParams.get("q") || "").toLowerCase();
     const cat = u.searchParams.get("categoria");
     let r = u.searchParams.get("pagina") === "2" ? [...FALLBACK].reverse() : FALLBACK;
@@ -68,6 +128,7 @@ function offline(path, opts, err) {
     return m === "GET" ? l : { ok: true };
   }
   if (u.pathname.startsWith("/api/detalhes/")) {
+    if (temTmdb()) { try { return await tmdbDetalhes(Number(u.pathname.split("/").pop())); } catch {} }
     const id = Number(u.pathname.split("/").pop());
     const it = FALLBACK.find((i) => i.tmdb_id === id) || cache[id] || {};
     return { ...it, temporadas: [{ numero: 1, nome: "Temporada 1", episodios: 12 }] };
@@ -175,10 +236,11 @@ function showHero(i, animar) {
       <h1>${esc(it.titulo)}</h1>
       <div class="badges" style="margin-bottom:12px"><span class="nota"><span data-nota="${it.tmdb_id}"><i class="star">★</i> ${fmtNota(it)}</span> • ${esc(it.ano)} • 16+</span></div>
       <p>${esc(it.sinopse || "Sem sinopse disponível.")}</p>
-      <div class="actions"><button class="btn btn-p" id="h-play">▶ Assistir T1 E01</button>
-      <button class="btn btn-s" id="h-fav">${na ? "✓ Na Minha Lista" : "+ Minha Lista"}</button></div>`;
+      <div class="actions"><button class="btn btn-p btn-primary" id="h-play">▶ Assistir T1 E01</button>
+      <button class="btn btn-s btn-secondary" id="h-fav">${na ? "✓ Na Minha Lista" : "+ Minha Lista"}</button></div>`;
     $("#h-play").onclick = () => openModal(it, { autoplay: true });
     $("#h-fav").onclick = () => toggleFav(it.tmdb_id);
+    $("#h-fav").classList.toggle("salvo", na);
     hero.classList.remove("swap");
   };
   if (animar) { hero.classList.add("swap"); setTimeout(aplicar, 250); } else aplicar();
@@ -214,8 +276,8 @@ async function toggleFav(id) {
     else { await enviar("/api/lista", it); lista.add(id); }
   } catch { return; }
   $$(`[data-fav="${id}"]`).forEach((b) => { const on = lista.has(id); b.classList.toggle("on", on); b.classList.toggle("saved", on); b.textContent = on ? "✓" : "+"; });
-  if (!$("#hero").hidden && heroItems[heroIdx]?.tmdb_id === id) $("#h-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista";
-  if (cur?.tmdb_id === id) $("#m-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista";
+  if (!$("#hero").hidden && heroItems[heroIdx]?.tmdb_id === id) { $("#h-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista"; $("#h-fav").classList.toggle("salvo", lista.has(id)); }
+  if (cur?.tmdb_id === id) { $("#m-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista"; $("#m-fav").classList.toggle("salvo", lista.has(id)); }
   if (tab === "lista") setTab("lista");
 }
 
@@ -228,6 +290,7 @@ const setHint = (t) => ($("#hint").textContent = t || "");
 
 async function openModal(item, opts = {}) {
   cur = item;
+  sugestao = !!opts.sugestao;
   now = { t: 1, e: 1 };
   pend = null;
   sources = [];
@@ -243,6 +306,7 @@ async function openModal(item, opts = {}) {
   syncAv(item.tmdb_id);
   renderModalBadges(item);
   $("#m-fav").textContent = lista.has(item.tmdb_id) ? "✓ Na Minha Lista" : "+ Minha Lista";
+  $("#m-fav").classList.toggle("salvo", lista.has(item.tmdb_id));
   $("#m-season").innerHTML = "";
   $("#modalEpisodes").innerHTML = "";
   modal.classList.add("open");
@@ -441,6 +505,7 @@ const gravarJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v));
 const avDe = (id) => lerJSON(AV_KEY, {})[id] || [];
 const estrelas = (n) => `${"★".repeat(n)}<span class="off">${"★".repeat(5 - n)}</span>`;
 let notaSel = 0;
+let sugestao = false;
 
 function mediaAv(id) {
   const l = avDe(id);
@@ -459,7 +524,7 @@ function refreshNotas(id) {
   $$(`[data-nota="${id}"]`).forEach((el) => { el.innerHTML = `<i class="star">★</i> ${fmtNota(it)}`; });
 }
 function renderModalBadges(item) {
-  $("#m-badges").innerHTML = `<span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(item.categoria)}</span>${item.ano ? `<span class="badge">${esc(item.ano)}</span>` : ""}<span class="nota" id="modalRating" data-nota="${item.tmdb_id}"><i class="star">★</i> ${fmtNota(item)}</span>`;
+  $("#m-badges").innerHTML = `${sugestao ? '<span class="badge sim">✦ SUGESTÃO ALEATÓRIA PARA VOCÊ</span>' : ""}<span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(item.categoria)}</span>${item.ano ? `<span class="badge">${esc(item.ano)}</span>` : ""}<span class="nota" id="modalRating" data-nota="${item.tmdb_id}"><i class="star">★</i> ${fmtNota(item)}</span>`;
 }
 function epLabel(prefixo) {
   $("#episodeNow").textContent = `${prefixo}: Temporada ${now.t} • Episódio ${String(now.e).padStart(2, "0")}`;
@@ -671,7 +736,7 @@ function wCard(p) {
       <div class="wtop"><b class="t">${esc(p.titulo)}</b><button type="button" class="wrm" data-rm="${p.tmdb_id}" aria-label="Remover do histórico" title="Remover do histórico">×</button></div>
       <div class="wmeta"><span class="badge">${esc(p.categoria || "")}</span><span class="badge">T${p.temporada}:E${pad2(p.episodio)}</span><span class="badge">${esc(badgeParada(p))}</span></div>
       <p class="wline">${esc(linhaParada(p))}</p>
-      <button type="button" class="btn btn-p">▶ Continuar de onde parou</button>
+      <button type="button" class="btn btn-p btn-primary">▶ Continuar de onde parou</button>
     </div></article>`;
 }
 function renderWatched() {
@@ -686,17 +751,32 @@ function renderWatched() {
 /* ---------- Surpreenda-me ---------- */
 async function surpreenda() {
   const btn = $("#surpriseBtn");
+  const label = btn.querySelector(".surprise-label");
   if (btn.classList.contains("busy")) return;
   btn.classList.add("busy");
+  label.textContent = "Sorteando...";
+  const espera = new Promise((r) => setTimeout(r, 280));
   try {
     let itens = await api(`/api/catalogo?pagina=${1 + Math.floor(Math.random() * 5)}`);
     if (!Array.isArray(itens) || !itens.length) itens = [...catA, ...catB];
     lembrar(itens);
-    const pool = itens.filter((i) => !cur || i.tmdb_id !== cur.tmdb_id);
+    const vistos = new Set(lerJSON(PROG_KEY, []).map((p) => Number(p.tmdb_id)));
+    const heroId = heroItems[heroIdx]?.tmdb_id;
+    const base = itens.filter((i) => i.tmdb_id !== heroId && !(cur && i.tmdb_id === cur.tmdb_id));
+    const novos = base.filter((i) => !vistos.has(Number(i.tmdb_id)));
+    const pool = novos.length ? novos : base.length ? base : itens;
     const escolha = pool[Math.floor(Math.random() * pool.length)];
-    if (escolha) openModal(escolha);
+    await espera;
+    if (escolha) {
+      heroItems = [escolha, ...heroItems.filter((h) => h.tmdb_id !== escolha.tmdb_id)].slice(0, 5);
+      heroIdx = 0;
+      if (!$("#hero").hidden) { showHero(0, true); if (heroItems.length > 1) startHero(); }
+      openModal(escolha, { sugestao: true });
+    }
   } catch {
   } finally {
+    await espera;
+    label.textContent = "Surpreenda-me";
     btn.classList.remove("busy");
   }
 }
