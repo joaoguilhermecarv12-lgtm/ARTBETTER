@@ -91,15 +91,23 @@ const enviar = (path, body, method = "POST") =>
 const lembrar = (items) => items.forEach((i) => (cache[i.tmdb_id] = { ...cache[i.tmdb_id], ...i }));
 
 /* ---------- Componentes ---------- */
-function poster(i) {
+function poster(i, top) {
   const on = lista.has(i.tmdb_id);
-  return `<div class="poster" data-id="${i.tmdb_id}" title="${esc(i.titulo)}">
-    ${i.capa ? `<img loading="lazy" src="${esc(i.capa)}" alt="${esc(i.titulo)}">` : `<div class="ph">${esc(i.titulo)}</div>`}
-    ${notaBadge(i)}<button class="fav ${on ? "on" : ""}" data-fav="${i.tmdb_id}" aria-label="Minha Lista">${on ? "✓" : "+"}</button>
+  const inicial = esc((i.titulo || "?").trim().charAt(0).toUpperCase());
+  const rating = notaBadge(i);
+  return `<div class="poster-card${top ? " top10-card-col" : ""}" data-id="${i.tmdb_id}">
+    <div class="poster poster-art">
+      ${i.capa ? `<img loading="lazy" src="${esc(i.capa)}" alt="${esc(i.titulo)}" onerror="this.remove()">` : `<div class="ph" aria-hidden="true">${inicial}</div>`}
+      <button class="fav save-mini ${on ? "on saved" : ""}" data-fav="${i.tmdb_id}" aria-label="Minha Lista">${on ? "✓" : "+"}</button>
+    </div>
+    <div class="poster-info">
+      <div class="poster-title">${esc(i.titulo)}</div>
+      <div class="poster-meta-row">${rating}<span class="poster-sub">${rating ? "• " : ""}${esc(i.categoria || "")}</span></div>
+    </div>
   </div>`;
 }
 function topCard(i, n) {
-  return `<div class="top" data-id="${i.tmdb_id}"><span class="rank">${n}</span>${poster(i)}</div>`;
+  return `<div class="top top10-item" data-id="${i.tmdb_id}"><span class="rank rank-number">${n}</span>${poster(i, true)}</div>`;
 }
 function contCard(p) {
   const pct = Math.max(0, Math.min(100, p.progresso_percent || 0));
@@ -205,7 +213,7 @@ async function toggleFav(id) {
     if (lista.has(id)) { await api(`/api/lista?tmdb_id=${id}`, { method: "DELETE" }); lista.delete(id); }
     else { await enviar("/api/lista", it); lista.add(id); }
   } catch { return; }
-  $$(`[data-fav="${id}"]`).forEach((b) => { const on = lista.has(id); b.classList.toggle("on", on); b.textContent = on ? "✓" : "+"; });
+  $$(`[data-fav="${id}"]`).forEach((b) => { const on = lista.has(id); b.classList.toggle("on", on); b.classList.toggle("saved", on); b.textContent = on ? "✓" : "+"; });
   if (!$("#hero").hidden && heroItems[heroIdx]?.tmdb_id === id) $("#h-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista";
   if (cur?.tmdb_id === id) $("#m-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista";
   if (tab === "lista") setTab("lista");
@@ -443,7 +451,7 @@ function fmtNota(it) {
   return (m ? m.media : (Number(it.nota) || 0) / 2).toFixed(1);
 }
 function notaBadge(i) {
-  return i.nota || mediaAv(i.tmdb_id) ? `<span class="pnota" data-nota="${i.tmdb_id}"><i class="star">★</i> ${fmtNota(i)}</span>` : "";
+  return i.nota || mediaAv(i.tmdb_id) ? `<span class="poster-rating" data-nota="${i.tmdb_id}"><i class="star">★</i> ${fmtNota(i)}</span>` : "";
 }
 function refreshNotas(id) {
   const it = cache[id];
