@@ -63,7 +63,7 @@ img{display:block;width:100%;height:100%;object-fit:cover}
 .track>*{scroll-snap-align:start;flex:none}
 .poster{position:relative;width:170px;aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--bg-surface);cursor:pointer;border:1px solid transparent;transition:transform 200ms ease-out,border-color 200ms ease-out}
 .poster:hover{transform:scale(1.05);border-color:var(--outline)}
-.fav{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:9999px;display:grid;place-items:center;background:rgba(5,5,8,.62);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.15);font-weight:800;transition:background 200ms ease-out}
+.fav{position:absolute;top:8px;right:8px;width:32px;height:32px;border-radius:9999px;display:grid;place-items:center;background:rgba(5,5,8,.62);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.15);font-weight:800;z-index:3;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),background 200ms ease-out,color 200ms ease-out,border-color 200ms ease-out,box-shadow 200ms ease-out}
 .fav.on{background:var(--primary);color:var(--on-primary)}
 .top{display:flex;align-items:flex-end;cursor:pointer}
 .top .poster{width:150px}
@@ -185,3 +185,11 @@ select{padding:9px 14px;border-radius:8px;background:var(--bg-surface);border:1p
   .synopsis-box{padding:12px 14px}
   .sources{max-height:150px}
 }
+
+/* ---------- Micro-interação dos botões de favoritar e secundários ---------- */
+.fav:hover,.save-mini:hover{transform:scale(1.15);background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.45);box-shadow:0 6px 16px rgba(0,0,0,.6)}
+.fav.on:hover,.save-mini.saved:hover{transform:scale(1.15);background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
+.fav:active,.save-mini:active,.fav.on:active,.save-mini.saved:active{transform:scale(.94)}
+.save-mini{position:relative;z-index:3;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),background 200ms ease-out,color 200ms ease-out,border-color 200ms ease-out,box-shadow 200ms ease-out}
+.btn-s,.btn-secondary{transition:transform 200ms ease-out,filter 200ms ease-out,background 200ms ease-out}
+.btn-s:hover,.btn-secondary:hover{transform:translateY(-2px)}
