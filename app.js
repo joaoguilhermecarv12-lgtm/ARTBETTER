@@ -34,8 +34,8 @@ const FALLBACK = [
 const ls = (k) => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch { return []; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 function localProgSave(b) {
-  const l = ls("ab_progresso").filter((x) => x.tmdb_id !== b.tmdb_id);
-  lsSet("ab_progresso", [b, ...l].slice(0, 20));
+  const l = ls("artbetter_progresso").filter((x) => x.tmdb_id !== b.tmdb_id);
+  lsSet("artbetter_progresso", [b, ...l].slice(0, 20));
 }
 function setStatus(on) {
   state.backendOnline = on;
@@ -58,7 +58,7 @@ function offline(path, opts, err) {
   }
   if (u.pathname === "/api/progresso") {
     if (m === "POST") localProgSave(body);
-    return m === "POST" ? { ok: true } : ls("ab_progresso");
+    return m === "POST" ? { ok: true } : ls("artbetter_progresso");
   }
   if (u.pathname === "/api/lista") {
     let l = ls("ab_lista");
@@ -107,7 +107,7 @@ function contCard(p) {
   const e = String(p.episodio).padStart(2, "0");
   return `<div class="cont" data-id="${p.tmdb_id}" data-resume="1">
     ${img(p.banner, "w780") || p.capa ? `<img loading="lazy" src="${esc(img(p.banner, "w780") || p.capa)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}
-    <div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">T${t} E${e}</div>
+    <div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">T${t} E${e} • ${esc(paradaCurta(p))}</div>
     <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
 }
 const fileira = (titulo, html) => `<section class="row"><h2>${titulo}</h2><div class="track">${html}</div></section>`;
@@ -120,7 +120,8 @@ function setView(html, rows) {
 }
 function buildRows() {
   let html = "";
-  if (progresso.length) html += fileira("Continuar Assistindo", progresso.map(contCard).join(""));
+  const andamento = progresso.filter((p) => (p.progresso_percent || 0) < 90);
+  if (andamento.length) html += fileira("Continuar Assistindo", andamento.map(contCard).join(""));
   html += fileira("Top 10 no ARTBETTER", catA.slice(0, 10).map((i, n) => topCard(i, n + 1)).join(""));
   html += fileira("Animes &amp; Desenhos em Alta", catB.map(poster).join(""));
   setView(html, true);
@@ -143,6 +144,7 @@ async function setTab(t) {
       lista = new Set(l.map((i) => i.tmdb_id));
       return showGrid("Minha Lista", l, "Sua lista está vazia. Toque no ♡ de uma obra para salvar.");
     }
+    if (t === "watched") { progresso = await carregarProgresso(); lembrar(progresso); return renderWatched(); }
     const cat = t === "animes" ? "Anime" : "Desenho";
     const items = await api(`/api/catalogo?categoria=${cat}`);
     lembrar(items);
@@ -183,7 +185,7 @@ async function loadInicio() {
   const [a, b, p] = await Promise.all([
     api("/api/catalogo"),
     api("/api/catalogo?pagina=2"),
-    api("/api/progresso").catch(() => []),
+    carregarProgresso(),
   ]);
   catA = a; catB = b; progresso = p;
   lembrar(a); lembrar(b); lembrar(p.map((x) => ({ ...x })));
@@ -251,8 +253,9 @@ async function openModal(item, opts = {}) {
   if (!det.temporadas.length) { $("#m-status").textContent = "Esta obra ainda não tem episódios cadastrados."; return; }
 
   if (opts.resume) {
-    const p = progresso.find((x) => x.tmdb_id === item.tmdb_id);
-    if (p) { now = { t: p.temporada, e: p.episodio }; pend = p.progresso_percent; }
+    const p0 = lerJSON(PROG_KEY, []).find((x) => x.tmdb_id === item.tmdb_id) || progresso.find((x) => x.tmdb_id === item.tmdb_id);
+    const p = p0 && normProg(p0);
+    if (p) { now = { t: p.temporada, e: p.episodio }; pend = p.progresso_percent >= 90 ? 0 : p.tempo_segundos; }
   } else now.t = det.temporadas[0].numero;
   $("#m-season").value = String(now.t);
   renderEps();
@@ -271,6 +274,7 @@ async function playEpisode(t, e) {
   epLabel("Assistindo");
   renderEps();
   stopMedia();
+  save("inicio");
   sources = [];
   $("#m-sources").innerHTML = "";
   $("#m-status").textContent = "Buscando fontes...";
@@ -330,23 +334,35 @@ function playSource(i) {
   video.play().catch(() => {});
 }
 
-function save(forcar) {
-  if (!cur || !isFinite(video.duration) || !video.duration) return;
-  if (video.currentTime < 5 && !forcar) return;
-  const pct = forcar ? 100 : Math.min(100, (video.currentTime / video.duration) * 100);
-  const b = {
-    tmdb_id: cur.tmdb_id, titulo: cur.titulo, capa: cur.capa, banner: cur.banner,
-    categoria: cur.categoria, temporada: now.t, episodio: now.e, progresso_percent: Math.round(pct * 10) / 10,
+function save(modo) {
+  if (!cur) return;
+  const carregado = video.readyState > 0;
+  if (!carregado && modo !== "inicio") return;
+  let dur = isFinite(video.duration) && video.duration > 0 ? Math.floor(video.duration) : 1440;
+  let tempo = modo === true ? dur : carregado ? Math.floor(video.currentTime) : 0;
+  let pct = Math.max(5, Math.min(100, Math.round((tempo / dur) * 100)));
+  if (modo === "inicio") {
+    const ant = lerJSON(PROG_KEY, []).find((x) => x.tmdb_id === cur.tmdb_id && Number(x.temporada) === now.t && Number(x.episodio) === now.e);
+    if (ant) { const n = normProg(ant); tempo = n.tempo_segundos; dur = n.duracao_segundos; pct = Math.max(5, n.progresso_percent); }
+  }
+  const e = {
+    tmdb_id: cur.tmdb_id, titulo: cur.titulo, capa: cur.capa, banner: cur.banner, categoria: cur.categoria,
+    temporada: now.t, episodio: now.e, tempo_segundos: tempo, duracao_segundos: dur,
+    progresso_percent: pct, atualizado_em: new Date().toISOString(),
   };
-  localProgSave(b);
-  enviar("/api/progresso", b).catch(() => {});
+  gravarProg(e);
+  if (state.backendOnline) {
+    try {
+      fetch(`${API_URL}/api/progresso`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).catch(() => {});
+    } catch {}
+  }
 }
 
 video.addEventListener("loadedmetadata", () => {
-  if (pend && pend > 0 && pend < 95) video.currentTime = (video.duration * pend) / 100;
+  if (pend > 0 && pend < video.duration - 5) video.currentTime = pend;
   pend = null;
 });
-video.addEventListener("timeupdate", () => { if (Date.now() - lastSave > 10000) { lastSave = Date.now(); save(); } });
+video.addEventListener("timeupdate", () => { if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); } });
 video.addEventListener("pause", () => save());
 video.addEventListener("ended", () => save(true));
 video.addEventListener("error", () => {
@@ -361,11 +377,17 @@ async function closeModal() {
   modal.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
   cur = null;
-  try { progresso = await api("/api/progresso"); lembrar(progresso); if (tab === "inicio" && !$("#busca").value) buildRows(); } catch {}
+  try {
+    progresso = await carregarProgresso();
+    lembrar(progresso);
+    if (!$("#busca").value) { if (tab === "inicio") buildRows(); else if (tab === "watched") renderWatched(); }
+  } catch {}
 }
 
 /* ---------- Eventos ---------- */
 document.addEventListener("click", (ev) => {
+  const rm = ev.target.closest("[data-rm]");
+  if (rm) { ev.stopPropagation(); return removerProg(Number(rm.dataset.rm)); }
   const fav = ev.target.closest("[data-fav]");
   if (fav) { ev.stopPropagation(); return toggleFav(Number(fav.dataset.fav)); }
   const card = ev.target.closest("[data-id]");
@@ -574,6 +596,84 @@ async function syncAv(id) {
 }
 $("#rvForm").addEventListener("submit", publicarAv);
 $("#reviewsList").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) removerAv(b.dataset.del); });
+
+/* ---------- Assistidos (histórico e ponto de parada) ---------- */
+const PROG_KEY = "artbetter_progresso";
+const PROG_REM = "artbetter_progresso_removidos";
+const pad2 = (n) => String(n).padStart(2, "0");
+const mmss = (s) => `${pad2(Math.floor(s / 60))}:${pad2(Math.floor(s % 60))}`;
+
+function normProg(p) {
+  const dur = Number(p.duracao_segundos) || 1440;
+  const pct = Math.max(0, Math.min(100, Math.round(Number(p.progresso_percent) || 0)));
+  const tempo = p.tempo_segundos != null ? Math.floor(Number(p.tempo_segundos) || 0) : Math.round((dur * pct) / 100);
+  return {
+    ...p,
+    tmdb_id: Number(p.tmdb_id),
+    temporada: Number(p.temporada) || 1,
+    episodio: Number(p.episodio) || 1,
+    tempo_segundos: tempo,
+    duracao_segundos: dur,
+    progresso_percent: pct,
+    atualizado_em: p.atualizado_em || p.atualizado || new Date(0).toISOString(),
+  };
+}
+function gravarProg(e) {
+  const lista = lerJSON(PROG_KEY, []).filter((x) => Number(x.tmdb_id) !== Number(e.tmdb_id));
+  gravarJSON(PROG_KEY, [e, ...lista].slice(0, 100));
+  gravarJSON(PROG_REM, lerJSON(PROG_REM, []).filter((id) => Number(id) !== Number(e.tmdb_id)));
+}
+async function carregarProgresso() {
+  const remotos = await api("/api/progresso").catch(() => []);
+  const locais = lerJSON(PROG_KEY, []);
+  const removidos = new Set(lerJSON(PROG_REM, []).map(Number));
+  const mapa = new Map();
+  (Array.isArray(remotos) ? remotos : []).forEach((p) => mapa.set(Number(p.tmdb_id), p));
+  locais.forEach((p) => mapa.set(Number(p.tmdb_id), p));
+  return [...mapa.values()]
+    .filter((p) => !removidos.has(Number(p.tmdb_id)))
+    .map(normProg)
+    .sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));
+}
+function removerProg(id) {
+  gravarJSON(PROG_REM, [...new Set([...lerJSON(PROG_REM, []).map(Number), id])]);
+  gravarJSON(PROG_KEY, lerJSON(PROG_KEY, []).filter((x) => Number(x.tmdb_id) !== id));
+  progresso = progresso.filter((p) => Number(p.tmdb_id) !== id);
+  renderWatched();
+}
+function paradaCurta(p) {
+  return p.tempo_segundos > 0 ? `Parou em ${mmss(p.tempo_segundos)}` : "Iniciado";
+}
+function badgeParada(p) {
+  if (p.progresso_percent >= 90) return "Concluído ✓";
+  if (p.tempo_segundos > 0) return `Parou em ${mmss(p.tempo_segundos)} (${p.progresso_percent}%)`;
+  return `Iniciado • T${p.temporada}:E${pad2(p.episodio)} (${p.progresso_percent}%)`;
+}
+function linhaParada(p) {
+  const base = `Temporada ${p.temporada} • Episódio ${pad2(p.episodio)}`;
+  if (p.progresso_percent >= 90) return `${base} — Episódio concluído`;
+  return p.tempo_segundos > 0 ? `${base} — Parou em ${mmss(p.tempo_segundos)}` : `${base} — Iniciado`;
+}
+function wCard(p) {
+  const src = img(p.banner, "w780") || p.capa;
+  return `<article class="wcard" data-id="${p.tmdb_id}" data-resume="1">
+    <div class="wthumb">${src ? `<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}
+      <div class="bar"><i style="width:${p.progresso_percent}%"></i></div></div>
+    <div class="wbody">
+      <div class="wtop"><b class="t">${esc(p.titulo)}</b><button type="button" class="wrm" data-rm="${p.tmdb_id}" aria-label="Remover do histórico" title="Remover do histórico">×</button></div>
+      <div class="wmeta"><span class="badge">${esc(p.categoria || "")}</span><span class="badge">T${p.temporada}:E${pad2(p.episodio)}</span><span class="badge">${esc(badgeParada(p))}</span></div>
+      <p class="wline">${esc(linhaParada(p))}</p>
+      <button type="button" class="btn btn-p">▶ Continuar de onde parou</button>
+    </div></article>`;
+}
+function renderWatched() {
+  $("#hero").hidden = true;
+  stopHero();
+  const itens = progresso.slice().sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));
+  setView(`<h2 class="gtitle">Assistidos</h2>` + (itens.length
+    ? `<div class="wgrid">${itens.map(wCard).join("")}</div>`
+    : `<p class="vazio">Você ainda não assistiu nada. Escolha um episódio e ele aparece aqui, com o ponto onde parou.</p>`), false);
+}
 
 /* ---------- Início ---------- */
 (async () => {

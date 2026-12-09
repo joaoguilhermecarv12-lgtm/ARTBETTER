@@ -58,7 +58,7 @@ img{display:block;width:100%;height:100%;object-fit:cover}
 .row{margin-top:36px}
 .row h2,.gtitle{font:700 20px/28px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.25px;padding:0 var(--margin);margin-bottom:10px}
 .gtitle{margin-top:110px;margin-bottom:20px}
-.track{display:flex;gap:16px;overflow-x:auto;padding:8px var(--margin);scroll-behavior:smooth;scroll-snap-type:x proximity;scrollbar-width:none}
+.track{display:flex;gap:16px;overflow-x:auto;padding:18px var(--margin) 18px;margin-top:-10px;scroll-behavior:smooth;scroll-snap-type:x proximity;scrollbar-width:none}
 .track::-webkit-scrollbar{display:none}
 .track>*{scroll-snap-align:start;flex:none}
 .poster{position:relative;width:170px;aspect-ratio:2/3;border-radius:12px;overflow:hidden;background:var(--bg-surface);cursor:pointer;border:1px solid transparent;transition:transform 200ms ease-out,border-color 200ms ease-out}
@@ -67,7 +67,7 @@ img{display:block;width:100%;height:100%;object-fit:cover}
 .fav.on{background:var(--primary);color:var(--on-primary)}
 .top{display:flex;align-items:flex-end;cursor:pointer}
 .top .poster{width:150px}
-.rank{font:400 120px/100px 'Bebas Neue',sans-serif;color:#050508;-webkit-text-stroke:2px #444a5c;margin-right:-22px;position:relative;z-index:1;transition:-webkit-text-stroke-color 200ms ease-out}
+.rank{font:400 120px/.86 'Bebas Neue',sans-serif;display:inline-flex;align-items:flex-end;padding-top:10px;color:#050508;-webkit-text-stroke:2px #444a5c;margin-right:-22px;position:relative;z-index:1;transition:-webkit-text-stroke-color 200ms ease-out}
 .top:hover .rank{-webkit-text-stroke-color:var(--accent-amber)}
 .cont{position:relative;width:300px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--bg-surface);cursor:pointer;transition:transform 200ms ease-out}
 .cont:hover{transform:scale(1.04)}
@@ -121,7 +121,7 @@ select{padding:9px 14px;border-radius:8px;background:var(--bg-surface);border:1p
   .api em{display:none}
   .hero{height:78vh;padding-bottom:14vh}
   .hero h1{font-size:32px;line-height:36px;letter-spacing:-.5px}
-  .rank{font-size:32px;line-height:32px;margin-right:-4px}
+  .rank{font-size:32px;line-height:.86;padding-top:4px;margin-right:-4px}
   .cont{width:240px}
   .gtitle{margin-top:130px}
   .sheet{width:100vw;max-height:100vh;border-radius:18px 18px 0 0}
@@ -193,3 +193,22 @@ select{padding:9px 14px;border-radius:8px;background:var(--bg-surface);border:1p
 .save-mini{position:relative;z-index:3;transition:transform 220ms cubic-bezier(0.22,1,0.36,1),background 200ms ease-out,color 200ms ease-out,border-color 200ms ease-out,box-shadow 200ms ease-out}
 .btn-s,.btn-secondary{transition:transform 200ms ease-out,filter 200ms ease-out,background 200ms ease-out}
 .btn-s:hover,.btn-secondary:hover{transform:translateY(-2px)}
+
+/* ---------- Assistidos ---------- */
+.wgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr));gap:16px;padding:0 var(--margin)}
+.wcard{display:flex;flex-direction:column;border-radius:12px;overflow:hidden;background:var(--bg-surface);border:1px solid var(--outline);cursor:pointer;transition:transform 200ms ease-out,border-color 200ms ease-out}
+.wcard:hover{transform:translateY(-2px);border-color:#3a3f4f}
+.wthumb{position:relative;aspect-ratio:16/9;background:var(--surface-elevated)}
+.wthumb .bar{position:absolute;left:0;right:0;bottom:0;height:4px;margin:0;border-radius:0;background:rgba(255,255,255,.18)}
+.wbody{display:flex;flex-direction:column;gap:10px;padding:14px}
+.wtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.wtop .t{font-weight:700;font-size:15px;line-height:22px}
+.wrm{width:28px;height:28px;flex:none;border-radius:9999px;border:1px solid var(--outline);font-size:18px;line-height:1;color:var(--text-muted);transition:color 200ms ease-out,border-color 200ms ease-out}
+.wrm:hover{color:var(--text-main);border-color:var(--accent-mist)}
+.wmeta{display:flex;flex-wrap:wrap;gap:8px}
+.wline{font-size:13px;line-height:20px;font-weight:700}
+.wbody .btn{align-self:flex-start}
+@media (max-width:768px){
+  .wgrid{grid-template-columns:1fr}
+  .wbody .btn{align-self:stretch}
+}
