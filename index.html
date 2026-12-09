@@ -37,26 +37,60 @@
   </main>
 
   <div class="modal" id="modal" aria-hidden="true">
-    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-title">
+    <div class="sheet detail-modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
       <button class="close" id="m-close" aria-label="Fechar">✕</button>
-      <div class="player"><video id="video" controls playsinline></video></div>
-      <div class="sheet-body">
+      <div class="player player-stage"><video id="video" controls playsinline></video></div>
+      <div class="sheet-body modal-body">
         <p class="hint" id="hint"></p>
-        <h2 id="m-title"></h2>
-        <div class="badges" id="m-badges"></div>
-        <p class="sinopse" id="m-sinopse"></p>
+
+        <div class="stream-toolbar">
+          <div class="filters" id="m-filters">
+            <button class="chip active" data-f="todos">Todas</button>
+            <button class="chip" data-f="Dublado">Dublado PT-BR</button>
+            <button class="chip" data-f="Legendado">Legendado</button>
+          </div>
+          <p class="status" id="m-status">Escolha um episódio para ver as fontes.</p>
+          <div class="sources" id="m-sources"></div>
+        </div>
+
+        <div class="modal-info">
+          <h2 id="m-title"></h2>
+          <p class="ep-now" id="episodeNow"></p>
+          <div class="badges" id="m-badges"></div>
+          <div class="synopsis-box">
+            <p id="modalDesc" class="collapsed"></p>
+            <button type="button" class="more" id="synToggle" aria-expanded="false" hidden>Ler mais</button>
+          </div>
+        </div>
+
         <div class="row-ctrl">
           <select id="m-season" aria-label="Temporada"></select>
           <button class="btn btn-s" id="m-fav">+ Minha Lista</button>
         </div>
-        <div class="eps" id="m-eps"></div>
-        <div class="filters" id="m-filters">
-          <button class="chip active" data-f="todos">Todas</button>
-          <button class="chip" data-f="Dublado">Dublado PT-BR</button>
-          <button class="chip" data-f="Legendado">Legendado</button>
-        </div>
-        <p class="status" id="m-status">Escolha um episódio para ver as fontes.</p>
-        <div class="sources" id="m-sources"></div>
+        <div class="eps" id="modalEpisodes"></div>
+
+        <section class="reviews" id="reviewsSection">
+          <h3>Avaliações</h3>
+          <div class="rv-summary">
+            <div class="rv-score">
+              <b id="rvAvg">★ —</b>
+              <span class="rv-s" id="rvStars"></span>
+              <small id="rvCount"></small>
+            </div>
+            <div class="rv-dist" id="rvDist"></div>
+          </div>
+          <form class="rv-form" id="rvForm" novalidate>
+            <div class="rv-pick">
+              <div class="rv-stars" id="rvPick" role="group" aria-label="Sua nota de 1 a 5 estrelas"></div>
+              <span class="rv-label" id="rvLabel">Toque nas estrelas para avaliar</span>
+            </div>
+            <input id="rvNome" type="text" maxlength="30" placeholder="Seu nome ou apelido (opcional)" autocomplete="nickname">
+            <textarea id="rvTexto" rows="3" maxlength="600" placeholder="O que você achou desta obra?"></textarea>
+            <p class="msg" id="rvMsg" role="alert"></p>
+            <button class="btn btn-p btn-primary" type="submit">Publicar Avaliação</button>
+          </form>
+          <div class="rv-list" id="reviewsList"></div>
+        </section>
       </div>
     </div>
   </div>

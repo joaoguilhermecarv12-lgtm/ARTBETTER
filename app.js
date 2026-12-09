@@ -22,6 +22,7 @@ let heroTimer = null;
 let tab = "inicio";
 let buscaToken = 0;
 
+const state = { backendOnline: false };
 const FALLBACK = [
   { tmdb_id: 46260, titulo: "Naruto", categoria: "Anime", nota: 8.5, ano: "2002", sinopse: "Naruto Uzumaki, um jovem ninja rejeitado pela vila, sonha em se tornar Hokage e ser reconhecido por todos." },
   { tmdb_id: 1429, titulo: "Attack on Titan", categoria: "Anime", nota: 8.7, ano: "2013", sinopse: "A humanidade vive atrás de muralhas gigantes para escapar dos titãs. Eren jura exterminá-los." },
@@ -37,6 +38,7 @@ function localProgSave(b) {
   lsSet("ab_progresso", [b, ...l].slice(0, 20));
 }
 function setStatus(on) {
+  state.backendOnline = on;
   const el = $("#api-status");
   if (!el) return;
   el.classList.toggle("on", on);
@@ -93,7 +95,7 @@ function poster(i) {
   const on = lista.has(i.tmdb_id);
   return `<div class="poster" data-id="${i.tmdb_id}" title="${esc(i.titulo)}">
     ${i.capa ? `<img loading="lazy" src="${esc(i.capa)}" alt="${esc(i.titulo)}">` : `<div class="ph">${esc(i.titulo)}</div>`}
-    <button class="fav ${on ? "on" : ""}" data-fav="${i.tmdb_id}" aria-label="Minha Lista">${on ? "✓" : "+"}</button>
+    ${notaBadge(i)}<button class="fav ${on ? "on" : ""}" data-fav="${i.tmdb_id}" aria-label="Minha Lista">${on ? "✓" : "+"}</button>
   </div>`;
 }
 function topCard(i, n) {
@@ -161,7 +163,7 @@ function showHero(i, animar) {
     $("#hero-content").innerHTML = `
       <div class="badges"><span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(it.categoria)}</span></div>
       <h1>${esc(it.titulo)}</h1>
-      <div class="badges" style="margin-bottom:12px"><span class="nota"><i class="star">★</i> ${it.nota} • ${esc(it.ano)} • 16+</span></div>
+      <div class="badges" style="margin-bottom:12px"><span class="nota"><span data-nota="${it.tmdb_id}"><i class="star">★</i> ${fmtNota(it)}</span> • ${esc(it.ano)} • 16+</span></div>
       <p>${esc(it.sinopse || "Sem sinopse disponível.")}</p>
       <div class="actions"><button class="btn btn-p" id="h-play">▶ Assistir T1 E01</button>
       <button class="btn btn-s" id="h-fav">${na ? "✓ Na Minha Lista" : "+ Minha Lista"}</button></div>`;
@@ -224,11 +226,15 @@ async function openModal(item, opts = {}) {
   $("#m-sources").innerHTML = "";
   $("#m-status").textContent = "Escolha um episódio para ver as fontes.";
   $("#m-title").textContent = item.titulo;
-  $("#m-sinopse").textContent = item.sinopse || "";
-  $("#m-badges").innerHTML = `<span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(item.categoria)}</span><span class="nota"><i class="star">★</i> ${item.nota ?? "-"} • ${esc(item.ano ?? "")} • 16+</span>`;
+  setSinopse(item.sinopse);
+  $("#episodeNow").textContent = "Escolha um episódio para começar";
+  resetFormAv();
+  renderReviews();
+  syncAv(item.tmdb_id);
+  renderModalBadges(item);
   $("#m-fav").textContent = lista.has(item.tmdb_id) ? "✓ Na Minha Lista" : "+ Minha Lista";
   $("#m-season").innerHTML = "";
-  $("#m-eps").innerHTML = "";
+  $("#modalEpisodes").innerHTML = "";
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
   document.body.style.overflow = "hidden";
@@ -238,6 +244,8 @@ async function openModal(item, opts = {}) {
   catch { $("#m-status").textContent = "Não foi possível carregar temporadas e episódios."; return; }
   if (cur !== item) return;
   cache[item.tmdb_id] = { ...item, ...det };
+  if (det.sinopse) setSinopse(det.sinopse);
+  renderModalBadges(cache[item.tmdb_id]);
   det.temporadas.forEach((s) => (eps[s.numero] = s.episodios));
   $("#m-season").innerHTML = det.temporadas.map((s) => `<option value="${s.numero}">${esc(s.nome || "Temporada " + s.numero)}</option>`).join("");
   if (!det.temporadas.length) { $("#m-status").textContent = "Esta obra ainda não tem episódios cadastrados."; return; }
@@ -253,13 +261,14 @@ async function openModal(item, opts = {}) {
 
 function renderEps() {
   const n = eps[now.t] || 0;
-  $("#m-eps").innerHTML = Array.from({ length: n }, (_, k) => k + 1)
+  $("#modalEpisodes").innerHTML = Array.from({ length: n }, (_, k) => k + 1)
     .map((e) => `<button class="ep ${e === now.e ? "active" : ""}" data-ep="${e}">${String(e).padStart(2, "0")}</button>`).join("");
 }
 
 async function playEpisode(t, e) {
   save();
   now = { t, e };
+  epLabel("Assistindo");
   renderEps();
   stopMedia();
   sources = [];
@@ -370,8 +379,8 @@ $("#m-close").onclick = closeModal;
 modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("open")) closeModal(); });
 $("#m-fav").onclick = () => cur && toggleFav(cur.tmdb_id);
-$("#m-season").onchange = (e) => { now = { t: Number(e.target.value), e: 1 }; renderEps(); };
-$("#m-eps").addEventListener("click", (e) => { const b = e.target.closest("[data-ep]"); if (b) playEpisode(now.t, Number(b.dataset.ep)); });
+$("#m-season").onchange = (e) => { now = { t: Number(e.target.value), e: 1 }; epLabel("Selecionado"); renderEps(); };
+$("#modalEpisodes").addEventListener("click", (e) => { const b = e.target.closest("[data-ep]"); if (b) playEpisode(now.t, Number(b.dataset.ep)); });
 $("#m-filters").addEventListener("click", (e) => { const c = e.target.closest("[data-f]"); if (c) { filtro = c.dataset.f; renderSources(false); } });
 $("#m-sources").addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (b) playSource(Number(b.dataset.src)); });
 
@@ -392,6 +401,179 @@ $("#busca").addEventListener("input", (e) => {
     }
   }, 400);
 });
+
+/* ---------- Sinopse & Avaliações ---------- */
+const AV_KEY = "artbetter_avaliacoes";
+const AV_REM = "artbetter_av_removidas";
+const ROTULOS = ["", "1 - Ruim", "2 - Regular", "3 - Bom", "4 - Muito Bom", "5 - Obra-Prima"];
+const lerJSON = (k, pad) => { try { return JSON.parse(localStorage.getItem(k)) ?? pad; } catch { return pad; } };
+const gravarJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const avDe = (id) => lerJSON(AV_KEY, {})[id] || [];
+const estrelas = (n) => `${"★".repeat(n)}<span class="off">${"★".repeat(5 - n)}</span>`;
+let notaSel = 0;
+
+function mediaAv(id) {
+  const l = avDe(id);
+  return l.length ? { media: l.reduce((s, r) => s + r.nota, 0) / l.length, n: l.length } : null;
+}
+function fmtNota(it) {
+  const m = mediaAv(it.tmdb_id);
+  return (m ? m.media : (Number(it.nota) || 0) / 2).toFixed(1);
+}
+function notaBadge(i) {
+  return i.nota || mediaAv(i.tmdb_id) ? `<span class="pnota" data-nota="${i.tmdb_id}"><i class="star">★</i> ${fmtNota(i)}</span>` : "";
+}
+function refreshNotas(id) {
+  const it = cache[id];
+  if (!it) return;
+  $$(`[data-nota="${id}"]`).forEach((el) => { el.innerHTML = `<i class="star">★</i> ${fmtNota(it)}`; });
+}
+function renderModalBadges(item) {
+  $("#m-badges").innerHTML = `<span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(item.categoria)}</span>${item.ano ? `<span class="badge">${esc(item.ano)}</span>` : ""}<span class="nota" id="modalRating" data-nota="${item.tmdb_id}"><i class="star">★</i> ${fmtNota(item)}</span>`;
+}
+function epLabel(prefixo) {
+  $("#episodeNow").textContent = `${prefixo}: Temporada ${now.t} • Episódio ${String(now.e).padStart(2, "0")}`;
+}
+
+function setSinopse(texto) {
+  const d = $("#modalDesc"), t = $("#synToggle");
+  d.textContent = texto || "Sem sinopse disponível.";
+  d.style.maxHeight = "";
+  d.classList.add("collapsed");
+  t.textContent = "Ler mais";
+  t.setAttribute("aria-expanded", "false");
+  requestAnimationFrame(() => {
+    const longo = d.scrollHeight > 62;
+    t.hidden = !longo;
+    d.classList.toggle("fade", longo);
+  });
+}
+$("#synToggle").addEventListener("click", () => {
+  const d = $("#modalDesc"), t = $("#synToggle");
+  const abrir = d.classList.contains("collapsed");
+  if (abrir) {
+    d.classList.remove("collapsed", "fade");
+    d.style.maxHeight = d.scrollHeight + "px";
+    t.textContent = "Mostrar menos";
+  } else {
+    d.style.maxHeight = "60px";
+    d.classList.add("collapsed", "fade");
+    t.textContent = "Ler mais";
+  }
+  t.setAttribute("aria-expanded", String(abrir));
+});
+
+function pintar(n) {
+  $$("#rvPick button").forEach((b) => b.classList.toggle("on", Number(b.dataset.n) <= n));
+  $("#rvLabel").textContent = n ? ROTULOS[n] : "Toque nas estrelas para avaliar";
+}
+(function montarSeletor() {
+  const box = $("#rvPick");
+  box.innerHTML = [1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}" aria-label="${n} estrela${n > 1 ? "s" : ""}">★</button>`).join("");
+  box.addEventListener("mouseover", (e) => { const b = e.target.closest("button"); if (b) pintar(Number(b.dataset.n)); });
+  box.addEventListener("mouseleave", () => pintar(notaSel));
+  box.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    notaSel = Number(b.dataset.n);
+    pintar(notaSel);
+    $("#rvMsg").textContent = "";
+  });
+})();
+function resetFormAv() {
+  notaSel = 0;
+  pintar(0);
+  $("#rvTexto").value = "";
+  $("#rvMsg").textContent = "";
+}
+
+function cardAv(r) {
+  const data = new Date(r.data).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  return `<article class="rv-card">
+    <div class="rv-av">${esc((r.autor || "A").trim().charAt(0).toUpperCase())}</div>
+    <div class="rv-top"><b>${esc(r.autor)}</b><span class="s">${estrelas(r.nota)}</span><span class="rv-date">${esc(data)}</span></div>
+    ${r.meu ? `<button type="button" class="rv-del" data-del="${esc(r.id)}">Excluir</button>` : "<span></span>"}
+    ${r.texto ? `<p class="rv-txt">${esc(r.texto)}</p>` : ""}
+  </article>`;
+}
+function renderReviews() {
+  if (!cur) return;
+  const lista = avDe(cur.tmdb_id).slice().sort((a, b) => b.data.localeCompare(a.data));
+  const n = lista.length;
+  const media = n ? lista.reduce((s, r) => s + r.nota, 0) / n : 0;
+  $("#rvAvg").textContent = n ? `★ ${media.toFixed(1)}` : "★ —";
+  $("#rvStars").innerHTML = estrelas(Math.round(media));
+  $("#rvCount").textContent = n ? `${n} avaliaç${n === 1 ? "ão" : "ões"}` : "Seja o primeiro a avaliar";
+  $("#rvDist").innerHTML = [5, 4, 3, 2, 1].map((k) => {
+    const c = lista.filter((r) => r.nota === k).length;
+    return `<div class="d"><span>${k} ★</span><div class="bar"><i style="width:${n ? (c / n) * 100 : 0}%"></i></div><span>${c}</span></div>`;
+  }).join("");
+  $("#reviewsList").innerHTML = n ? lista.map(cardAv).join("") : `<p class="vazio" style="padding:0">Nenhuma avaliação ainda.</p>`;
+}
+
+function publicarAv(e) {
+  e.preventDefault();
+  if (!cur) return;
+  if (!notaSel) { $("#rvMsg").textContent = "Escolha de 1 a 5 estrelas para publicar."; return; }
+  const r = {
+    id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    tmdb_id: cur.tmdb_id,
+    autor: $("#rvNome").value.trim() || "Anônimo",
+    nota: notaSel,
+    texto: $("#rvTexto").value.trim(),
+    data: new Date().toISOString(),
+    meu: true,
+  };
+  const todas = lerJSON(AV_KEY, {});
+  todas[r.tmdb_id] = [r, ...(todas[r.tmdb_id] || [])];
+  gravarJSON(AV_KEY, todas);
+  resetFormAv();
+  renderReviews();
+  refreshNotas(r.tmdb_id);
+  if (state.backendOnline) {
+    try {
+      fetch(`${API_URL}/api/avaliacoes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }).catch(() => {});
+    } catch {}
+  }
+}
+function removerAv(id) {
+  if (!cur) return;
+  const todas = lerJSON(AV_KEY, {});
+  const lista = todas[cur.tmdb_id] || [];
+  const r = lista.find((x) => x.id === id);
+  if (!r || !r.meu) return;
+  todas[cur.tmdb_id] = lista.filter((x) => x.id !== id);
+  gravarJSON(AV_KEY, todas);
+  gravarJSON(AV_REM, [...lerJSON(AV_REM, []), id]);
+  renderReviews();
+  refreshNotas(cur.tmdb_id);
+  if (state.backendOnline) {
+    try { fetch(`${API_URL}/api/avaliacoes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {}); } catch {}
+  }
+}
+async function syncAv(id) {
+  if (!state.backendOnline) return;
+  try {
+    const r = await fetch(`${API_URL}/api/avaliacoes/${id}`);
+    if (!r.ok) return;
+    const remotas = await r.json();
+    if (!Array.isArray(remotas)) return;
+    const removidas = lerJSON(AV_REM, []);
+    const todas = lerJSON(AV_KEY, {});
+    const locais = todas[id] || [];
+    const ids = new Set(locais.map((x) => x.id));
+    const novas = remotas
+      .filter((x) => x && x.id && !ids.has(String(x.id)) && !removidas.includes(String(x.id)) && Number(x.nota) >= 1 && Number(x.nota) <= 5)
+      .map((x) => ({ id: String(x.id), tmdb_id: id, autor: x.autor || "Anônimo", nota: Number(x.nota), texto: x.texto || "", data: x.data || new Date().toISOString(), meu: false }));
+    if (!novas.length) return;
+    todas[id] = [...locais, ...novas];
+    gravarJSON(AV_KEY, todas);
+    if (cur && cur.tmdb_id === id) renderReviews();
+    refreshNotas(id);
+  } catch {}
+}
+$("#rvForm").addEventListener("submit", publicarAv);
+$("#reviewsList").addEventListener("click", (e) => { const b = e.target.closest("[data-del]"); if (b) removerAv(b.dataset.del); });
 
 /* ---------- Início ---------- */
 (async () => {

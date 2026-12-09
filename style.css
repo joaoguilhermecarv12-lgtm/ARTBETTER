@@ -128,3 +128,60 @@ select{padding:9px 14px;border-radius:8px;background:var(--bg-surface);border:1p
   .sheet-body{padding:18px 16px 26px}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ---------- Sinopse & Avaliações ---------- */
+.stream-toolbar{margin-bottom:18px;padding-bottom:16px;border-bottom:1px solid var(--outline)}
+.sources{max-height:180px;overflow:auto}
+.modal-info{margin-bottom:18px}
+.ep-now{font-size:13px;line-height:20px;font-weight:700;color:var(--accent-mist);margin-bottom:8px}
+.synopsis-box{background:var(--surface-elevated);border:1px solid var(--outline);border-radius:12px;padding:14px 16px;margin-top:14px}
+#modalDesc{font-size:14px;line-height:20px;color:#cfd4de;margin:0;overflow:hidden;transition:max-height 300ms var(--ease-modal)}
+#modalDesc.collapsed{max-height:60px}
+#modalDesc.fade{-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.more{margin-top:8px;padding:2px 0;font-size:13px;font-weight:700;color:var(--accent-mist);transition:color 200ms ease-out}
+.more:hover{color:var(--text-main)}
+.pnota{position:absolute;left:8px;bottom:8px;padding:2px 8px;border-radius:6px;background:rgba(5,5,8,.72);backdrop-filter:blur(10px);font-weight:800;font-size:12px;line-height:16px;letter-spacing:.5px}
+.reviews{margin-top:26px;padding-top:22px;border-top:1px solid var(--outline)}
+.reviews h3{font:700 20px/28px 'Plus Jakarta Sans',sans-serif;letter-spacing:-.25px;margin-bottom:14px}
+.rv-summary{display:flex;gap:28px;align-items:center;margin-bottom:20px}
+.rv-score{display:flex;flex-direction:column;align-items:flex-start;min-width:130px}
+.rv-score b{font:400 52px/52px 'Bebas Neue',sans-serif;color:var(--accent-amber)}
+.rv-s,.rv-top .s{color:var(--accent-amber);letter-spacing:2px}
+.off{color:#3a3f4f}
+.rv-score small{font-size:13px;line-height:20px;color:var(--text-muted)}
+.rv-dist{flex:1;display:flex;flex-direction:column;gap:5px}
+.rv-dist .d{display:grid;grid-template-columns:30px 1fr 26px;gap:10px;align-items:center;font-size:12px;color:var(--text-muted)}
+.rv-dist .bar{height:6px;margin:0;background:var(--outline)}
+.rv-form{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--outline);margin-bottom:20px}
+.rv-pick{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.rv-stars{display:flex;gap:2px}
+.rv-stars button{font-size:30px;line-height:34px;padding:0 2px;color:#3a3f4f;transition:color 200ms ease-out,transform 200ms ease-out}
+.rv-stars button.on{color:var(--accent-amber)}
+.rv-stars button:hover{transform:scale(1.12)}
+.rv-label{font-size:13px;font-weight:700;color:var(--text-muted)}
+.rv-form input,.rv-form textarea{width:100%;padding:12px 14px;border-radius:8px;background:var(--surface-elevated);border:1px solid var(--outline);outline:0;font:inherit;color:inherit;transition:border-color 200ms ease-out}
+.rv-form textarea{resize:vertical;min-height:84px}
+.rv-form input:focus,.rv-form textarea:focus{border-color:var(--accent-mist)}
+.rv-form input::placeholder,.rv-form textarea::placeholder{color:var(--text-muted)}
+.rv-form .msg{min-height:0;font-size:13px;line-height:20px;color:#D69A9A}
+.rv-form .msg:empty{display:none}
+.rv-form .btn{align-self:flex-start}
+.rv-list{display:flex;flex-direction:column;gap:12px}
+.rv-card{display:grid;grid-template-columns:40px 1fr auto;gap:4px 12px;padding:14px;border-radius:12px;background:var(--bg-surface);border:1px solid var(--outline)}
+.rv-av{grid-row:1/3;width:40px;height:40px;border-radius:9999px;display:grid;place-items:center;font-weight:800;background:var(--surface-elevated);border:1px solid var(--outline)}
+.rv-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rv-top b{font-size:15px;line-height:22px}
+.rv-date{font-size:12px;color:var(--text-muted)}
+.rv-txt{grid-column:2/4;font-size:14px;line-height:22px;color:#cfd4de;word-break:break-word;white-space:pre-wrap}
+.rv-del{font-size:12px;font-weight:700;color:var(--text-muted);align-self:start;transition:color 200ms ease-out}
+.rv-del:hover{color:#D69A9A}
+@media (max-width:768px){
+  .rv-summary{flex-direction:column;align-items:stretch;gap:14px}
+  .rv-score{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:4px 12px}
+  .rv-card{grid-template-columns:36px 1fr auto;padding:12px}
+  .rv-av{width:36px;height:36px}
+  .rv-form .btn{align-self:stretch}
+  .rv-stars button{font-size:34px}
+  .synopsis-box{padding:12px 14px}
+  .sources{max-height:150px}
+}
