@@ -675,6 +675,25 @@ function renderWatched() {
     : `<p class="vazio">Você ainda não assistiu nada. Escolha um episódio e ele aparece aqui, com o ponto onde parou.</p>`), false);
 }
 
+/* ---------- Surpreenda-me ---------- */
+async function surpreenda() {
+  const btn = $("#surpriseBtn");
+  if (btn.classList.contains("busy")) return;
+  btn.classList.add("busy");
+  try {
+    let itens = await api(`/api/catalogo?pagina=${1 + Math.floor(Math.random() * 5)}`);
+    if (!Array.isArray(itens) || !itens.length) itens = [...catA, ...catB];
+    lembrar(itens);
+    const pool = itens.filter((i) => !cur || i.tmdb_id !== cur.tmdb_id);
+    const escolha = pool[Math.floor(Math.random() * pool.length)];
+    if (escolha) openModal(escolha);
+  } catch {
+  } finally {
+    btn.classList.remove("busy");
+  }
+}
+$("#surpriseBtn").addEventListener("click", surpreenda);
+
 /* ---------- Início ---------- */
 (async () => {
   try { const l = await api("/api/lista"); lembrar(l); lista = new Set(l.map((i) => i.tmdb_id)); } catch {}
