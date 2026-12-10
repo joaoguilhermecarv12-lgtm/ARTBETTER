@@ -456,8 +456,14 @@ async function playEpisode(t, e) {
   renderSources(true);
 }
 
+function idiomaFonte(stream) {
+  const texto = [stream.idioma, stream.categoria, stream.nome, stream.titulo, stream.descricao]
+    .filter(Boolean).join(" ").toLowerCase();
+  return /pt[- ]?br|dubl\w*|dual|\bpor\b|portugu[eã]s/.test(texto) ? "Dublado" : "Legendado";
+}
 const visiveis = () =>
-  sources.map((s, i) => ({ s, i })).filter((x) => filtro === "todos" || x.s.idioma === filtro)
+  sources.map((s, i) => ({ s, i }))
+    .filter((x) => filtro === "todos" || idiomaFonte(x.s) === filtro)
     .sort((a, b) => (a.s.tipo === "p2p") - (b.s.tipo === "p2p"));
 
 function renderSources(auto) {
@@ -466,10 +472,10 @@ function renderSources(auto) {
   $("#m-status").textContent = v.length ? `${v.length} fonte(s) para T${now.t} E${String(now.e).padStart(2, "0")}` : "Nenhuma fonte encontrada com este filtro.";
   $("#m-sources").innerHTML = v.map(({ s, i }) => `
     <button class="src" data-src="${i}">
-      <span class="badge ${s.tipo === "p2p" ? "" : "sim"}">${s.tipo === "p2p" ? "P2P" : "DIRETO"}</span>
-      <span class="badge">${esc(s.idioma.toUpperCase())}</span>
-      <span class="badge">${esc(s.qualidade)}</span>
-      <span class="txt">${esc(s.titulo)}</span></button>`).join("");
+      <span class="badge ${s.tipo === "p2p" ? "" : "sim"}">${s.tipo === "p2p" ? "P2P" : s.tipo === "embed" ? "EMBED" : "DIRETO"}</span>
+      <span class="badge">${esc(idiomaFonte(s).toUpperCase())}</span>
+      <span class="badge">${esc(s.qualidade || "SD")}</span>
+      <span class="txt">${esc(s.titulo || s.nome || s.descricao || "Fonte de vídeo")}</span></button>`).join("");
   if (auto && v.length) playSource(v[0].i);
 }
 

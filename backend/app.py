@@ -19,7 +19,7 @@ CORS(app)
 TMDB_KEY = os.getenv("TMDB_KEY", "")
 TMDB_READ_TOKEN = os.getenv("TMDB_READ_TOKEN", "")
 ADDON_URL = os.getenv("ADDON_URL", "").rstrip("/")
-PLAYER1_ADDON_URL = os.getenv("PLAYER1_ADDON_URL", ADDON_URL).rstrip("/")
+PLAYER1_ADDON_URL = (os.getenv("PLAYER1_ADDON_URL") or ADDON_URL).rstrip("/")
 PLAYER2_ADDON_URL = os.getenv("PLAYER2_ADDON_URL", "").rstrip("/")
 EMBED_PLAYER_URL = os.getenv("EMBED_PLAYER_URL", "https://vidsrc.cc/v2/embed").rstrip("/")
 CONSUMET_API_URL = os.getenv("CONSUMET_API_URL", "").rstrip("/")
@@ -263,6 +263,7 @@ def classificar(s):
         "titulo": (titulo or nome).replace("\n", " · ")[:140],
         "qualidade": q.group(0).upper() if q else "SD",
         "idioma": "Dublado" if DUB_RE.search(texto) else "Legendado",
+        "categoria": "Dublado PT-BR" if DUB_RE.search(texto) else "Legendado",
     }
 
 
@@ -275,7 +276,12 @@ def consultar_addon_stremio(base_url, stremio_type, stremio_id, player):
         response.raise_for_status()
         streams = []
         for source in response.json().get("streams", []):
-            item = classificar(source)
+            if not isinstance(source, dict):
+                continue
+            stream_url = source.get("url") or source.get("externalUrl")
+            if not isinstance(stream_url, str) or not re.match(r"^https?://", stream_url, re.I):
+                continue
+            item = classificar({**source, "url": stream_url})
             if item["tipo"] == "outro":
                 continue
             item["player"] = player
@@ -383,6 +389,7 @@ def assistir(tmdb_id, temporada, episodio):
             "tipo": "embed",
             "titulo": nome,
             "idioma": "Legendado",
+            "categoria": "Legendado",
             "qualidade": "HD",
         })
 
