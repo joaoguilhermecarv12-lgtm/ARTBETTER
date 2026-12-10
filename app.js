@@ -201,11 +201,13 @@ function showGrid(titulo, items, vazio) {
   stopHero();
   setView(`<h2 class="gtitle">${titulo}</h2>` + (items.length ? `<div class="grid">${items.map(poster).join("")}</div>` : `<p class="vazio">${vazio}</p>`), false);
 }
-async function setTab(t) {
+async function setTab(t, { preserveSearch = false } = {}) {
   tab = t;
-  $("#searchInput").value = "";
-  $("#searchClearBtn").classList.add("hidden");
-  hideSearchDropdown();
+  if (!preserveSearch) {
+    $("#searchInput").value = "";
+    $("#searchClearBtn").classList.add("hidden");
+    hideSearchDropdown();
+  }
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
   window.scrollTo({ top: 0 });
   try {
@@ -522,7 +524,8 @@ $("#searchInput").addEventListener("input", (event) => {
   $("#searchClearBtn").classList.toggle("hidden", !query);
   if (query.length < 2) {
     hideSearchDropdown();
-    setTab(tab);
+    if (!query) setTab(tab);
+    else setTab(tab, { preserveSearch: true });
     return;
   }
   showSearchDropdown("Buscando no catálogo...");
@@ -846,6 +849,66 @@ async function surpreenda() {
   }
 }
 $("#surpriseBtn").addEventListener("click", surpreenda);
+/* ---------- Configurações visuais ---------- */
+const THEME_KEY = "artbetter_theme";
+function aplicarTema(theme, salvar = true) {
+  const valido = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", valido);
+  if (salvar) { try { localStorage.setItem(THEME_KEY, valido); } catch {} }
+  $$("[data-theme-choice]").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.themeChoice === valido)));
+}
+
+function aplicarPreferencia(nome, ativa, salvar = true) {
+  const chave = nome === "aura" ? "artbetter_aura" : "artbetter_grain";
+  const classe = nome === "aura" ? "aura-disabled" : "grain-disabled";
+  document.documentElement.classList.toggle(classe, !ativa);
+  const controle = $(`[data-pref="${nome}"]`);
+  if (controle) controle.setAttribute("aria-checked", String(ativa));
+  if (salvar) { try { localStorage.setItem(chave, ativa ? "1" : "0"); } catch {} }
+}
+
+function fecharConfiguracoes() {
+  const overlay = $("#settingsOverlay");
+  overlay.classList.remove("open");
+  overlay.setAttribute("aria-hidden", "true");
+  document.body.style.overflow = "";
+  $("#settingsBtn").focus();
+}
+
+function inicializarConfiguracoes() {
+  let tema = "dark", auraAtiva = true, grainAtivo = true;
+  try {
+    const temaSalvo = localStorage.getItem(THEME_KEY);
+    if (temaSalvo === "dark" || temaSalvo === "light") tema = temaSalvo;
+    auraAtiva = localStorage.getItem("artbetter_aura") !== "0";
+    grainAtivo = localStorage.getItem("artbetter_grain") !== "0";
+  } catch {}
+  aplicarTema(tema, false);
+  aplicarPreferencia("aura", auraAtiva, false);
+  aplicarPreferencia("grain", grainAtivo, false);
+
+  $("#settingsBtn").addEventListener("click", () => {
+    const overlay = $("#settingsOverlay");
+    overlay.classList.add("open");
+    overlay.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    $("#settingsCloseBtn").focus();
+  });
+  $("#settingsCloseBtn").addEventListener("click", fecharConfiguracoes);
+  $("#settingsOverlay").addEventListener("click", (event) => {
+    if (event.target === $("#settingsOverlay")) fecharConfiguracoes();
+  });
+  $("#settingsOverlay").addEventListener("click", (event) => {
+    const temaButton = event.target.closest("[data-theme-choice]");
+    if (temaButton) aplicarTema(temaButton.dataset.themeChoice);
+    const switchButton = event.target.closest("[data-pref]");
+    if (switchButton) aplicarPreferencia(switchButton.dataset.pref, switchButton.getAttribute("aria-checked") !== "true");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && $("#settingsOverlay").classList.contains("open")) fecharConfiguracoes();
+  });
+}
+inicializarConfiguracoes();
 
 /* ---------- Início ---------- */
 (async () => {
