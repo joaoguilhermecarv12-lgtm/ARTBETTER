@@ -450,9 +450,6 @@ def progresso_remover(tmdb_id):
 
 SECRET_KEY = os.getenv("SECRET_KEY", "troque-esta-chave-em-producao")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
-TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
-TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
-TWILIO_VERIFY_SERVICE_SID = os.getenv("TWILIO_VERIFY_SERVICE_SID", "")
 
 
 @app.get("/api/config")
@@ -472,9 +469,6 @@ def init_auth():
         senha_hash TEXT, google_id TEXT, avatar TEXT)""")
     run("""CREATE TABLE IF NOT EXISTS telefone_usuarios (
         telefone TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL)""")
-    run("""CREATE TABLE IF NOT EXISTS telefone_cadastros_pendentes (
-        telefone TEXT PRIMARY KEY, nome TEXT NOT NULL, email TEXT NOT NULL,
-        senha_hash TEXT NOT NULL, criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
 
 
 init_auth()
@@ -499,15 +493,6 @@ def emitir(u):
             "usuario": {"id": u["id"], "nome": u["nome"],
                         "email": None if telefone else u["email"],
                         "telefone": telefone, "avatar": u.get("avatar")}}
-
-
-def twilio_verify_request(resource, data):
-    if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID):
-        return None
-    url = ("https://verify.twilio.com/v2/Services/"
-           f"{TWILIO_VERIFY_SERVICE_SID}/{resource}")
-    return requests.post(url, data=data,
-                         auth=(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN), timeout=15)
 
 
 @app.post("/api/auth/registro")
@@ -541,8 +526,9 @@ def auth_login():
     return jsonify(emitir(u))
 
 
+@app.post("/api/auth/telefone/registro")
 @app.post("/api/auth/telefone/solicitar")
-def auth_telefone_solicitar():
+def auth_telefone_registro():
     b = request.get_json(silent=True) or {}
     nome = (b.get("nome") or "").strip()
     telefone = normalizar_telefone(b.get("telefone"))
@@ -553,64 +539,15 @@ def auth_telefone_solicitar():
         return jsonify({"erro": "Informe o telefone com código do país, por exemplo +5511999999999."}), 400
     if len(senha) < 8:
         return jsonify({"erro": "A senha precisa ter pelo menos 8 caracteres."}), 400
-    if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID):
-        return jsonify({"erro": "O envio de SMS ainda não está configurado no servidor."}), 503
     if run("SELECT telefone FROM telefone_usuarios WHERE telefone = ?", (telefone,), fetch=True):
         return jsonify({"erro": "Já existe uma conta com este telefone. Entre com telefone e senha."}), 409
-    try:
-        response = twilio_verify_request("Verifications", {"To": telefone, "Channel": "sms"})
-    except requests.RequestException:
-        return jsonify({"erro": "Não foi possível solicitar o SMS agora. Tente novamente."}), 502
-    if response is None:
-        return jsonify({"erro": "O envio de SMS ainda não está configurado no servidor."}), 503
-    if not response.ok:
-        return jsonify({"erro": "O Twilio não conseguiu enviar o código. Confira o telefone e tente novamente."}), 502
     email_interno = f"{telefone[1:]}@telefone.artbetter.invalid"
-    hash_senha = generate_password_hash(senha)
-    run("""INSERT INTO telefone_cadastros_pendentes (telefone,nome,email,senha_hash,criado_em)
-           VALUES (?,?,?,?,CURRENT_TIMESTAMP)
-           ON CONFLICT(telefone) DO UPDATE SET nome=excluded.nome,email=excluded.email,
-           senha_hash=excluded.senha_hash,criado_em=CURRENT_TIMESTAMP""",
-        (telefone, nome, email_interno, hash_senha))
-    return jsonify({"ok": True, "mensagem": "Código enviado por SMS."}), 200
-
-
-@app.post("/api/auth/telefone/verificar")
-def auth_telefone_verificar():
-    b = request.get_json(silent=True) or {}
-    telefone = normalizar_telefone(b.get("telefone"))
-    codigo = re.sub(r"\s", "", str(b.get("codigo") or ""))
-    if not telefone or not re.fullmatch(r"[0-9]{4,10}", codigo):
-        return jsonify({"erro": "Informe o telefone e o código recebido por SMS."}), 400
-    pendentes = run("SELECT * FROM telefone_cadastros_pendentes WHERE telefone = ?", (telefone,), fetch=True)
-    if not pendentes:
-        return jsonify({"erro": "Solicite um novo código para continuar o cadastro."}), 400
-    if not (TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_VERIFY_SERVICE_SID):
-        return jsonify({"erro": "O envio de SMS ainda não está configurado no servidor."}), 503
-    try:
-        response = twilio_verify_request("VerificationCheck", {"To": telefone, "Code": codigo})
-    except requests.RequestException:
-        return jsonify({"erro": "Não foi possível validar o código agora. Tente novamente."}), 502
-    if response is None:
-        return jsonify({"erro": "O envio de SMS ainda não está configurado no servidor."}), 503
-    if not response.ok:
-        return jsonify({"erro": "Código inválido ou expirado. Confira o SMS ou solicite outro código."}), 401
-    try:
-        resultado = response.json()
-    except ValueError:
-        resultado = {}
-    if resultado.get("status") != "approved":
-        return jsonify({"erro": "Código inválido ou expirado. Confira o SMS ou solicite outro código."}), 401
-    pendente = pendentes[0]
-    existente = achar_email(pendente["email"])
-    if existente:
-        run("DELETE FROM telefone_cadastros_pendentes WHERE telefone = ?", (telefone,))
-        return jsonify({"erro": "Não foi possível concluir o cadastro. Solicite um novo código."}), 409
+    if achar_email(email_interno):
+        return jsonify({"erro": "Não foi possível concluir o cadastro. Entre em contato com o suporte."}), 409
     run("INSERT INTO usuarios (nome,email,senha_hash) VALUES (?,?,?)",
-        (pendente["nome"], pendente["email"], pendente["senha_hash"]))
-    usuario = achar_email(pendente["email"])
-    run("INSERT INTO telefone_usuarios (telefone,email) VALUES (?,?)", (telefone, pendente["email"]))
-    run("DELETE FROM telefone_cadastros_pendentes WHERE telefone = ?", (telefone,))
+        (nome, email_interno, generate_password_hash(senha)))
+    usuario = achar_email(email_interno)
+    run("INSERT INTO telefone_usuarios (telefone,email) VALUES (?,?)", (telefone, email_interno))
     return jsonify(emitir(usuario)), 201
 
 

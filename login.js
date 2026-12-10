@@ -9,7 +9,6 @@ if (localStorage.getItem("ab_token")) location.replace("index.html");
 const $ = (s) => document.querySelector(s);
 let modo = "entrar";
 let identificador = "email";
-let aguardandoCodigo = false;
 
 function msg(t, tipo) {
   const m = $("#msg");
@@ -18,10 +17,6 @@ function msg(t, tipo) {
 }
 function setIdentificador(tipo) {
   identificador = tipo;
-  aguardandoCodigo = false;
-  $("#codigo-bloco").hidden = true;
-  $("#codigo").required = false;
-  $("#codigo").value = "";
   $("#email").hidden = tipo !== "email";
   $("#email").required = tipo === "email";
   $("#telefone").hidden = tipo !== "telefone";
@@ -35,10 +30,6 @@ function setIdentificador(tipo) {
 }
 function setModo(m) {
   modo = m;
-  aguardandoCodigo = false;
-  $("#codigo-bloco").hidden = true;
-  $("#codigo").required = false;
-  $("#codigo").value = "";
   document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.modo === m));
   const criar = m === "criar";
   $("#nome").hidden = !criar;
@@ -78,41 +69,9 @@ async function enviar(path, body) {
     $("#enviar").disabled = false;
   }
 }
-async function enviarTelefone(path, body) {
-  $("#enviar").disabled = true;
-  msg("");
-  const lento = setTimeout(() => msg("Acordando o servidor... na primeira vez pode levar cerca de 1 minuto.", "info"), 4000);
-  try {
-    const data = await requisicao(path, body);
-    if (path.endsWith("/solicitar")) {
-      aguardandoCodigo = true;
-      $("#codigo-bloco").hidden = false;
-      $("#codigo").required = true;
-      $("#enviar").textContent = "Confirmar código";
-      $("#codigo").focus();
-      msg(data.mensagem || "Enviamos um código por SMS. Digite-o para criar sua conta.", "info");
-    } else {
-      concluir(data);
-    }
-  } catch (e) {
-    msg(e instanceof TypeError ? "Não foi possível falar com o servidor. Confira o API_URL." : e.message);
-  } finally {
-    clearTimeout(lento);
-    $("#enviar").disabled = false;
-  }
-}
 
 document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setModo(b.dataset.modo)));
 document.querySelectorAll(".identificador button").forEach((b) => b.addEventListener("click", () => setIdentificador(b.dataset.identificador)));
-$("#reenviar-codigo").addEventListener("click", () => {
-  const nome = $("#nome").value.trim();
-  const telefone = $("#telefone").value.trim();
-  const senha = $("#senha").value;
-  if (nome.length < 2) return msg("Informe seu nome.");
-  if (senha.length < 8) return msg("A senha precisa ter pelo menos 8 caracteres.");
-  if (!/^\+[1-9][0-9\s().-]{7,22}$/.test(telefone)) return msg("Informe o telefone com código do país, por exemplo +5511999999999.");
-  enviarTelefone("/api/auth/telefone/solicitar", { nome, telefone, senha });
-});
 $("#form").addEventListener("submit", (e) => {
   e.preventDefault();
   const nome = $("#nome").value.trim();
@@ -124,13 +83,7 @@ $("#form").addEventListener("submit", (e) => {
   if (modo === "criar" && senha.length < 8) return msg("A senha precisa ter pelo menos 8 caracteres.");
   if (identificador === "telefone") {
     if (!/^\+[1-9][0-9\s().-]{7,22}$/.test(telefone)) return msg("Informe o telefone com código do país, por exemplo +5511999999999.");
-    if (modo === "entrar") return enviarTelefone("/api/auth/telefone/login", { telefone, senha });
-    if (aguardandoCodigo) {
-      const codigo = $("#codigo").value.trim();
-      if (!/^[0-9]{4,10}$/.test(codigo)) return msg("Digite o código recebido por SMS.");
-      return enviarTelefone("/api/auth/telefone/verificar", { telefone, codigo });
-    }
-    return enviarTelefone("/api/auth/telefone/solicitar", { nome, telefone, senha });
+    return enviar(modo === "criar" ? "/api/auth/telefone/registro" : "/api/auth/telefone/login", { nome, telefone, senha });
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msg("Informe um e-mail válido.");
   enviar(modo === "criar" ? "/api/auth/registro" : "/api/auth/login", { nome, email, senha });

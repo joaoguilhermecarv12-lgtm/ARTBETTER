@@ -39,8 +39,3 @@ input::placeholder{color:var(--text-muted)}
 .identificador{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--outline)}
 .identificador button{padding:8px;border-radius:6px;font-weight:700;font-size:14px;color:var(--text-muted);transition:all 200ms ease-out}
 .identificador button.on{background:var(--surface-elevated);color:var(--text-main)}
-#codigo-bloco{display:flex;flex-direction:column;gap:8px}
-#codigo-bloco[hidden]{display:none}
-#codigo-bloco label{font-size:13px;font-weight:700;color:var(--text-main)}
-.dica-codigo{font-size:12px;line-height:18px;color:var(--text-muted)}
-.reenviar-codigo{align-self:flex-start;color:var(--accent-mist);font-size:12px;font-weight:700;padding:2px 0}.reenviar-codigo:hover{color:var(--text-main)}

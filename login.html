@@ -29,12 +29,6 @@
         <input id="email" name="email" type="email" placeholder="E-mail" autocomplete="email" required>
         <input id="telefone" name="telefone" type="tel" inputmode="tel" placeholder="Telefone internacional (+5511999999999)" autocomplete="tel" hidden>
         <input id="senha" name="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
-        <div id="codigo-bloco" hidden>
-          <label for="codigo">Código enviado por SMS</label>
-          <input id="codigo" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Código de verificação" maxlength="10">
-          <p class="dica-codigo">Digite o código recebido para confirmar seu número e criar a conta.</p>
-          <button id="reenviar-codigo" class="reenviar-codigo" type="button">Reenviar código</button>
-        </div>
         <p id="msg" class="msg" role="alert"></p>
         <button id="enviar" class="btn" type="submit">Entrar</button>
       </form>
