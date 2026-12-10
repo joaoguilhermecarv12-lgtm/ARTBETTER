@@ -125,8 +125,8 @@ async function offline(path, opts, err) {
   }
   if (u.pathname === "/api/lista") {
     let l = ls("ab_lista");
-    if (m === "POST") l = [body, ...l.filter((x) => x.tmdb_id !== body.tmdb_id)];
-    if (m === "DELETE") l = l.filter((x) => String(x.tmdb_id) !== u.searchParams.get("tmdb_id"));
+    if (m === "POST") l = [body, ...l.filter((x) => mediaKey(x) !== mediaKey(body))];
+    if (m === "DELETE") l = l.filter((x) => mediaKey(x) !== `${u.searchParams.get("media_type") || "tv"}:${u.searchParams.get("tmdb_id")}`);
     if (m !== "GET") lsSet("ab_lista", l);
     return m === "GET" ? l : { ok: true };
   }
@@ -156,25 +156,38 @@ const lembrar = (items) => items.forEach((i) => (cache[mediaKey(i)] = { ...cache
 
 /* ---------- Componentes ---------- */
 function poster(i, top) {
-  const on = lista.has(i.tmdb_id);
+  const key = mediaKey(i);
+  const on = lista.has(key);
   const inicial = esc((i.titulo || "?").trim().charAt(0).toUpperCase());
   const rating = notaBadge(i);
-  return `<div class="poster-card${top ? " top10-card-col" : ""}" data-id="${i.tmdb_id}">
+  const formato = i.formato || ((i.media_type || "tv") === "movie" ? "Filme" : "S\u00e9rie");
+  return `<div class="poster-card${top ? " top10-card-col" : ""}" data-id="${esc(i.tmdb_id)}" data-media-type="${i.media_type || "tv"}">
     <div class="poster poster-art">
       ${i.capa ? `<img loading="lazy" src="${esc(i.capa)}" alt="${esc(i.titulo)}" onerror="this.remove()">` : `<div class="ph" aria-hidden="true">${inicial}</div>`}
-      <button class="fav save-mini ${on ? "on saved" : ""}" data-fav="${i.tmdb_id}" aria-label="Minha Lista">${on ? "✓" : "+"}</button>
+      <button type="button" class="fav save-mini ${on ? "on saved" : ""}" data-fav="${esc(i.tmdb_id)}" data-media-type="${i.media_type || "tv"}" aria-label="${on ? "Remover da Minha Lista" : "Adicionar \u00e0 Minha Lista"}" title="${on ? "Remover da Minha Lista" : "Adicionar \u00e0 Minha Lista"}">${on ? "\u2713" : "+"}</button>
     </div>
     <div class="poster-info">
       <div class="poster-title">${esc(i.titulo)}</div>
-      <div class="poster-meta-row">${rating}<span class="poster-sub">${rating ? "• " : ""}${esc(i.categoria || "")}</span></div>
+      <div class="poster-meta-row">${rating}<span class="poster-sub">${rating ? "\u00b7 " : ""}${esc(i.categoria || "")} \u00b7 ${esc(formato)}</span></div>
     </div>
   </div>`;
 }
 function topCard(i, n) {
-  return `<div class="top top10-item" data-id="${i.tmdb_id}"><span class="rank rank-number">${n}</span>${poster(i, true)}</div>`;
+  return `<div class="top top10-item" data-id="${i.tmdb_id}" data-media-type="${i.media_type || "tv"}"><span class="rank rank-number">${n}</span>${poster(i, true)}</div>`;
 }
-function menuMarkup(p){const saved=lista.has(String(p.tmdb_id));return `<button type="button" class="watched-menu-btn" data-menu-tmdb="${esc(p.tmdb_id)}" data-media-type="${p.media_type||"tv"}" aria-label="OpÃ§Ãµes da obra" aria-expanded="false" title="Mais opÃ§Ãµes"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="12" cy="19" r="2.2"></circle></svg></button><div class="watched-context-menu hidden"><button class="watched-menu-item" data-action="resume">â–¶ Continuar ${p.media_type==="movie"?"Filme":`T${p.temporada}:E${String(p.episodio).padStart(2,"0")}`}</button><button class="watched-menu-item" data-action="favorite">${saved?"âœ“ Remover dos Favoritos":"+ PÃ´r em Favoritos"}</button><button class="watched-menu-item" data-action="complete">âœ“ Marcar como concluÃ­do</button><button class="watched-menu-item" data-action="restart">â†º RecomeÃ§ar do inÃ­cio</button><button class="watched-menu-item" data-action="details">â“˜ Detalhes e avaliaÃ§Ãµes</button><div class="menu-divider"></div><button class="watched-menu-item danger" data-action="remove-watched">âœ• Tirar dos assistidos</button></div>`;}
-function contCard(p){const pct=Math.max(0,Math.min(100,p.progresso_percent||0)),src=img(p.banner,"w780")||p.capa;return `<article class="cont watched-card" data-id="${p.tmdb_id}" data-media-type="${p.media_type||"tv"}" data-resume="1"><div class="thumb-16-9">${src?`<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">`:`<div class="ph">${esc(p.titulo)}</div>`}<div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">${p.media_type==="movie"?"Filme":`T${p.temporada} E${String(p.episodio).padStart(2,"0")}`} Â· ${esc(paradaCurta(p))}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>${menuMarkup(p)}</article>`;}const fileira = (titulo, html, id) => `<section class="row"><h2>${titulo}</h2><div class="track row-scroller"${id ? ` id="${id}"` : ""}>${html}</div></section>`;
+function menuMarkup(p) {
+  const key = mediaKey(p);
+  const saved = lista.has(key);
+  const progressLabel = p.media_type === "movie" ? "Filme" : `T${p.temporada}:E${String(p.episodio).padStart(2, "0")}`;
+  return `<button type="button" class="watched-menu-btn" data-menu-tmdb="${esc(p.tmdb_id)}" data-media-type="${p.media_type || "tv"}" aria-label="Op\u00e7\u00f5es da obra" aria-expanded="false" title="Mais op\u00e7\u00f5es"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="12" cy="19" r="2.2"></circle></svg></button><div class="watched-context-menu hidden"><button type="button" class="watched-menu-item" data-action="resume">\u25b6 Continuar ${progressLabel}</button><button type="button" class="watched-menu-item" data-action="favorite">${saved ? "\u2713 Remover da Minha Lista" : "+ Adicionar \u00e0 Minha Lista"}</button><button type="button" class="watched-menu-item" data-action="complete">\u2713 Marcar como conclu\u00eddo</button><button type="button" class="watched-menu-item" data-action="restart">\u21ba Recome\u00e7ar do in\u00edcio</button><button type="button" class="watched-menu-item" data-action="details">\u24d8 Detalhes e avalia\u00e7\u00f5es</button><div class="menu-divider"></div><button type="button" class="watched-menu-item danger" data-action="remove-watched">\u2715 Tirar dos assistidos</button></div>`;
+}
+function contCard(p) {
+  const pct = Math.max(0, Math.min(100, p.progresso_percent || 0));
+  const src = img(p.banner, "w780") || p.capa;
+  const formato = p.media_type === "movie" ? "Filme" : `T${p.temporada}:E${String(p.episodio).padStart(2, "0")}`;
+  return `<article class="cont watched-card" data-id="${esc(p.tmdb_id)}" data-media-type="${p.media_type || "tv"}" data-resume="1"><div class="thumb-16-9">${src ? `<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}<div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">${formato} \u00b7 ${esc(paradaCurta(p))}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>${menuMarkup(p)}</article>`;
+}
+const fileira = (titulo, html, id) => `<section class="row"><h2>${titulo}</h2><div class="track row-scroller"${id ? ` id="${id}"` : ""}>${html}</div></section>`;
 
 /* ---------- Carrosséis horizontais ---------- */
 const carouselInstances = new Map();
@@ -297,7 +310,7 @@ async function setTab(t, { preserveSearch = false } = {}) {
     if (t === "lista") {
       const l = await api("/api/lista");
       lembrar(l);
-      lista = new Set(l.map((i) => i.tmdb_id));
+      lista = new Set(l.map((i) => mediaKey(i)));
       return showGrid("Minha Lista", l, "Sua lista está vazia. Toque no ♡ de uma obra para salvar.");
     }
     if (t === "watched") { progresso = await carregarProgresso(); lembrar(progresso); return renderWatched(); }
@@ -316,18 +329,14 @@ function showHero(i, animar) {
   if (!it) return;
   const hero = $("#hero");
   const aplicar = () => {
+    const movie = it.media_type === "movie";
+    const saved = lista.has(mediaKey(it));
+    const formato = it.formato || (movie ? "Filme" : "S\u00e9rie");
     $("#hero-bg").style.backgroundImage = it.banner ? `url(${img(it.banner, "w1280")})` : "linear-gradient(135deg,#1b1f2c,#0B0C10 70%)";
-    const na = lista.has(it.tmdb_id);
-    $("#hero-content").innerHTML = `
-      <div class="badges"><span class="badge sim">SIMULCAST</span><span class="badge">DUB | LEG</span><span class="badge">${esc(it.categoria)}</span></div>
-      <h1>${esc(it.titulo)}</h1>
-      <div class="badges" style="margin-bottom:12px"><span class="nota"><span data-nota="${it.tmdb_id}"><i class="star">★</i> ${fmtNota(it)}</span> • ${esc(it.ano)} • 16+</span></div>
-      <p>${esc(it.sinopse || "Sem sinopse disponível.")}</p>
-      <div class="actions"><button class="btn btn-p btn-primary" id="h-play">▶ Assistir T1 E01</button>
-      <button class="btn btn-s btn-secondary" id="h-fav">${na ? "✓ Na Minha Lista" : "+ Minha Lista"}</button></div>`;
+    $("#hero-content").innerHTML = `<div class="badges"><span class="badge sim">${esc(it.categoria || "Anima\u00e7\u00e3o")}</span><span class="badge">${esc(formato)}</span></div><h1>${esc(it.titulo)}</h1><div class="badges" style="margin-bottom:12px"><span class="nota"><span data-nota="${esc(it.tmdb_id)}"><i class="star">\u2605</i> ${Number(it.nota || 0).toFixed(1)}</span> \u00b7 ${esc(it.categoria || "")} \u00b7 ${esc(formato)}${it.ano ? ` \u00b7 ${esc(it.ano)}` : ""}</span></div><p>${esc(it.sinopse || "Sem sinopse dispon\u00edvel.")}</p><div class="actions"><button class="btn btn-p btn-primary" id="h-play">\u25b6 ${movie ? "Assistir filme completo" : "Assistir T1 E01"}</button><button class="btn btn-s btn-secondary" id="h-fav">${saved ? "\u2713 Na Minha Lista" : "+ Minha Lista"}</button></div>`;
     $("#h-play").onclick = () => openModal(it, { autoplay: true });
-    $("#h-fav").onclick = () => toggleFav(it.tmdb_id);
-    $("#h-fav").classList.toggle("salvo", na);
+    $("#h-fav").onclick = () => toggleFav(it.tmdb_id, it.media_type || "tv");
+    $("#h-fav").classList.toggle("salvo", saved);
     hero.classList.remove("swap");
   };
   if (animar) { hero.classList.add("swap"); setTimeout(aplicar, 250); } else aplicar();
@@ -355,20 +364,45 @@ async function loadInicio() {
 }
 
 /* ---------- Favoritos ---------- */
-async function toggleFav(id) {
-  const it = cache[id];
-  if (!it) return;
+async function toggleFav(id, type = "tv") {
+  const normalizedId = String(id);
+  const mediaType = type === "movie" ? "movie" : "tv";
+  const key = `${mediaType}:${normalizedId}`;
+  const item = getMedia(normalizedId, mediaType);
+  if (!item) return;
   try {
-    if (lista.has(id)) { await api(`/api/lista?tmdb_id=${id}`, { method: "DELETE" }); lista.delete(id); }
-    else { await enviar("/api/lista", it); lista.add(id); }
-  } catch { return; }
-  $$(`[data-fav="${id}"]`).forEach((b) => { const on = lista.has(id); b.classList.toggle("on", on); b.classList.toggle("saved", on); b.textContent = on ? "✓" : "+"; });
-  if (!$("#hero").hidden && heroItems[heroIdx]?.tmdb_id === id) { $("#h-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista"; $("#h-fav").classList.toggle("salvo", lista.has(id)); }
-  if (cur?.tmdb_id === id) { $("#m-fav").textContent = lista.has(id) ? "✓ Na Minha Lista" : "+ Minha Lista"; $("#m-fav").classList.toggle("salvo", lista.has(id)); }
-  if (tab === "lista") setTab("lista");
+    if (lista.has(key)) {
+      await api(`/api/lista?tmdb_id=${encodeURIComponent(normalizedId)}&media_type=${mediaType}`, { method: "DELETE" });
+      lista.delete(key);
+    } else {
+      await enviar("/api/lista", { ...item, media_type: mediaType });
+      lista.add(key);
+    }
+  } catch {
+    return;
+  }
+  const saved = lista.has(key);
+  $$(`[data-fav="${normalizedId}"][data-media-type="${mediaType}"]`).forEach((button) => {
+    button.classList.toggle("on", saved);
+    button.classList.toggle("saved", saved);
+    button.textContent = saved ? "\u2713" : "+";
+    button.setAttribute("aria-label", saved ? "Remover da Minha Lista" : "Adicionar \u00e0 Minha Lista");
+    button.title = saved ? "Remover da Minha Lista" : "Adicionar \u00e0 Minha Lista";
+  });
+  if (!$("#hero").hidden && heroItems[heroIdx] && mediaKey(heroItems[heroIdx]) === key) {
+    $("#h-fav").textContent = saved ? "\u2713 Na Minha Lista" : "+ Minha Lista";
+    $("#h-fav").classList.toggle("salvo", saved);
+  }
+  if (cur && mediaKey(cur) === key) {
+    $("#m-fav").textContent = saved ? "\u2713 Na Minha Lista" : "+ Minha Lista";
+    $("#m-fav").classList.toggle("salvo", saved);
+  }
+  if (tab === "lista") await setTab("lista");
+  else if (tab === "watched") renderWatched();
+  else if (tab === "inicio") buildRows();
 }
 
-/* ---------- Modal & Player ---------- */
+/* ---------- Modal & Player ---------- *//* ---------- Modal & Player ---------- */
 const modal = $("#modal");
 const video = $("#video");
 let cur = null, hls = null, sources = [], filtro = "todos", pend = null, lastSave = 0, now = { t: 1, e: 1 }, eps = {};
@@ -511,7 +545,7 @@ document.addEventListener("click",ev=>{
 $("#m-close").onclick = closeModal;
 modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("open")) closeModal(); });
-$("#m-fav").onclick = () => cur && toggleFav(cur.tmdb_id);
+$("#m-fav").onclick = () => cur && toggleFav(cur.tmdb_id, cur.media_type || "tv");
 $("#m-season").onchange = (e) => { now = { t: Number(e.target.value), e: 1 }; epLabel("Selecionado"); renderEps(); };
 $("#modalEpisodes").addEventListener("click", (e) => { const b = e.target.closest("[data-ep]"); if (b) playEpisode(now.t, Number(b.dataset.ep)); });
 $("#m-filters").addEventListener("click", (e) => { const c = e.target.closest("[data-f]"); if (c) { filtro = c.dataset.f; renderSources(false); } });
@@ -533,20 +567,14 @@ function showSearchDropdown(message) {
 
 function renderSearchDropdown(items, query) {
   const dropdown = $("#searchDropdown");
-  if (!items.length) {
-    showSearchDropdown("Nenhuma obra encontrada. Tente outro título.");
-    return;
-  }
+  if (!items.length) { showSearchDropdown("Nenhuma obra encontrada. Tente outro t\u00edtulo."); return; }
   dropdown.innerHTML = items.slice(0, 7).map((item) => {
-    const capa = img(item.capa, "w92");
-    const imagem = capa
-      ? `<img loading="lazy" src="${esc(capa)}" alt="" onerror="this.remove()">`
-      : `<span class="search-option-art" aria-hidden="true">${esc((item.titulo || "?").trim().charAt(0).toUpperCase())}</span>`;
-    return `<button type="button" class="search-option" role="option" aria-label="Abrir ${esc(item.titulo)}" data-id="${Number(item.tmdb_id)}">
-      ${imagem}<span class="search-option-copy"><span class="search-option-title">${esc(item.titulo)}</span>
-      <span class="search-option-meta">${esc(item.categoria || "Obra")}${item.ano ? ` · ${esc(item.ano)}` : ""}</span></span></button>`;
+    const cover = img(item.capa, "w92");
+    const image = cover ? `<img loading="lazy" src="${esc(cover)}" alt="" onerror="this.remove()">` : `<span class="search-option-art" aria-hidden="true">${esc((item.titulo || "?").trim().charAt(0).toUpperCase())}</span>`;
+    const formato = item.formato || (item.media_type === "movie" ? "Filme" : "S\u00e9rie");
+    return `<button type="button" class="search-option" role="option" aria-label="Abrir ${esc(item.titulo)}" data-id="${esc(item.tmdb_id)}" data-media-type="${item.media_type || "tv"}">${image}<span class="search-option-copy"><span class="search-option-title">${esc(item.titulo)}</span><span class="search-option-meta">${esc(item.categoria || "Obra")} \u00b7 ${esc(formato)}${item.ano ? ` \u00b7 ${esc(item.ano)}` : ""}</span></span></button>`;
   }).join("");
-  dropdown.setAttribute("aria-label", `Sugestões para ${query}`);
+  dropdown.setAttribute("aria-label", `Sugest\u00f5es para ${query}`);
   dropdown.classList.remove("hidden");
   $("#searchInput").setAttribute("aria-expanded", "true");
 }
@@ -785,16 +813,22 @@ function removerProg(id,type="tv"){const k=`${type}:${id}`;gravarJSON(PROG_KEY,l
   return p.tempo_segundos > 0 ? `Parou em ${mmss(p.tempo_segundos)}` : "Iniciado";
 }
 function badgeParada(p) {
-  if (p.progresso_percent >= 90) return "Concluído ✓";
+  if (p.progresso_percent >= 100) return "Conclu\u00eddo \u2713";
   if (p.tempo_segundos > 0) return `Parou em ${mmss(p.tempo_segundos)} (${p.progresso_percent}%)`;
-  return `Iniciado • T${p.temporada}:E${pad2(p.episodio)} (${p.progresso_percent}%)`;
+  if (p.media_type === "movie") return `Filme iniciado (${p.progresso_percent}%)`;
+  return `Iniciado \u00b7 T${p.temporada}:E${pad2(p.episodio)} (${p.progresso_percent}%)`;
 }
 function linhaParada(p) {
-  const base = `Temporada ${p.temporada} • Episódio ${pad2(p.episodio)}`;
-  if (p.progresso_percent >= 90) return `${base} — Episódio concluído`;
-  return p.tempo_segundos > 0 ? `${base} — Parou em ${mmss(p.tempo_segundos)}` : `${base} — Iniciado`;
+  if (p.media_type === "movie") return p.progresso_percent >= 100 ? "Filme conclu\u00eddo" : `Filme \u2014 ${paradaCurta(p)}`;
+  const base = `Temporada ${p.temporada} \u00b7 Epis\u00f3dio ${pad2(p.episodio)}`;
+  if (p.progresso_percent >= 100) return `${base} \u2014 Epis\u00f3dio conclu\u00eddo`;
+  return p.tempo_segundos > 0 ? `${base} \u2014 Parou em ${mmss(p.tempo_segundos)}` : `${base} \u2014 Iniciado`;
+}function wCard(p) {
+  const src = img(p.banner, "w780") || p.capa;
+  const formato = p.media_type === "movie" ? "Filme" : `T${p.temporada}:E${String(p.episodio).padStart(2, "0")}`;
+  return `<article class="wcard watched-card" data-id="${esc(p.tmdb_id)}" data-media-type="${p.media_type || "tv"}" data-resume="1"><div class="wthumb thumb-16-9">${src ? `<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}<div class="bar"><i style="width:${p.progresso_percent}%"></i></div></div><div class="wbody"><div class="wtop"><b class="t">${esc(p.titulo)}</b></div><div class="wmeta"><span class="badge">${esc(p.categoria || "")}</span><span class="badge">${formato}</span><span class="badge">${esc(badgeParada(p))}</span></div><p class="wline">${esc(linhaParada(p))}</p><button type="button" class="btn btn-p btn-primary" data-action="resume">\u25b6 Continuar de onde parou</button></div>${menuMarkup(p)}</article>`;
 }
-function wCard(p){const src=img(p.banner,"w780")||p.capa;return `<article class="wcard watched-card" data-id="${p.tmdb_id}" data-media-type="${p.media_type}" data-resume="1"><div class="wthumb thumb-16-9">${src?`<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">`:`<div class="ph">${esc(p.titulo)}</div>`}<div class="bar"><i style="width:${p.progresso_percent}%"></i></div></div><div class="wbody"><div class="wtop"><b class="t">${esc(p.titulo)}</b></div><div class="wmeta"><span class="badge">${esc(p.categoria||"")}</span><span class="badge">${p.media_type==="movie"?"Filme":`T${p.temporada}:E${String(p.episodio).padStart(2,"0")}`}</span><span class="badge">${esc(badgeParada(p))}</span></div><p class="wline">${esc(linhaParada(p))}</p><button type="button" class="btn btn-p btn-primary" data-action="resume">â–¶ Continuar de onde parou</button></div>${menuMarkup(p)}</article>`;}function renderWatched() {
+function renderWatched() {
   $("#hero").hidden = true;
   stopHero();
   const itens = progresso.slice().sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));
@@ -899,7 +933,7 @@ inicializarConfiguracoes();
 
 /* ---------- Início ---------- */
 (async () => {
-  try { const l = await api("/api/lista"); lembrar(l); lista = new Set(l.map((i) => i.tmdb_id)); } catch {}
+  try { const l = await api("/api/lista"); lembrar(l); lista = new Set(l.map((i) => mediaKey(i))); } catch {}
   try { await loadInicio(); }
   catch { showGrid("Não foi possível carregar", [], "Verifique se o backend está no ar e se API_URL aponta para ele. No plano gratuito do Render, a primeira chamada pode demorar cerca de um minuto."); }
 })();
