@@ -1,7 +1,8 @@
 import os
 import re
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
+import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -16,7 +17,11 @@ app = Flask(__name__)
 CORS(app)
 
 TMDB_KEY = os.getenv("TMDB_KEY", "")
+TMDB_READ_TOKEN = os.getenv("TMDB_READ_TOKEN", "")
 ADDON_URL = os.getenv("ADDON_URL", "").rstrip("/")
+PLAYER1_ADDON_URL = os.getenv("PLAYER1_ADDON_URL", ADDON_URL).rstrip("/")
+PLAYER2_ADDON_URL = os.getenv("PLAYER2_ADDON_URL", "").rstrip("/")
+CONSUMET_API_URL = os.getenv("CONSUMET_API_URL", "").rstrip("/")
 DATABASE_URL = os.getenv("DATABASE_URL")
 TMDB = "https://api.themoviedb.org/3"
 IMG = "https://image.tmdb.org/t/p/"
@@ -70,6 +75,16 @@ def init_db():
         duracao_segundos INTEGER DEFAULT 1440, progresso_percent REAL,
         atualizado TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (tmdb_id, media_type))""")
+    review_pk = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    run(f"""CREATE TABLE IF NOT EXISTS artbetter_avaliacoes (
+        id {review_pk}, client_id TEXT UNIQUE, tmdb_id TEXT NOT NULL,
+        autor TEXT DEFAULT 'Anônimo', estrelas INTEGER NOT NULL,
+        comentario TEXT DEFAULT '', criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+    try:
+        run("ALTER TABLE artbetter_avaliacoes ADD COLUMN client_id TEXT")
+    except Exception:
+        pass
+    run("CREATE UNIQUE INDEX IF NOT EXISTS idx_artbetter_avaliacoes_client_id ON artbetter_avaliacoes(client_id)")
     for item in run("SELECT * FROM minha_lista", fetch=True):
         run("""INSERT INTO minha_lista_midias
             (tmdb_id,media_type,titulo,sinopse,nota,ano,capa,banner,categoria)
@@ -88,8 +103,15 @@ init_db()
 
 
 def tmdb(path, **params):
-    params.update({"api_key": TMDB_KEY, "language": "pt-BR"})
-    r = requests.get(f"{TMDB}{path}", params=params, timeout=10)
+    params["language"] = "pt-BR"
+    headers = {}
+    if TMDB_READ_TOKEN:
+        headers["Authorization"] = f"Bearer {TMDB_READ_TOKEN}"
+    elif TMDB_KEY:
+        params["api_key"] = TMDB_KEY
+    else:
+        raise requests.RequestException("Configure TMDB_READ_TOKEN ou TMDB_KEY no ambiente do backend.")
+    r = requests.get(f"{TMDB}{path}", params=params, headers=headers, timeout=10)
     r.raise_for_status()
     return r.json()
 
@@ -111,9 +133,15 @@ def mapear(item, forced_cat=None, forced_type=None):
     }
 
 
+@app.get("/")
 @app.get("/ping")
 def ping():
-    return jsonify({"status": "ARTBETTER online"})
+    return jsonify({
+        "status": "ARTBETTER online",
+        "db_configured": bool(DATABASE_URL),
+        "player1_configured": bool(PLAYER1_ADDON_URL or CONSUMET_API_URL),
+        "player2_configured": bool(PLAYER2_ADDON_URL),
+    })
 
 
 def buscar_catalogo(query):
@@ -210,7 +238,7 @@ def detalhes(tmdb_id):
         return jsonify({"erro": f"Falha ao consultar o TMDB: {e}"}), 502
 
 
-DUB_RE = re.compile(r"dublad|dual|pt-?br|portugu[eê]s|\bdub\b|\bpor\b", re.I)
+DUB_RE = re.compile(r"dublad|dual|pt-?br|portugu[eÃª]s|\bdub\b|\bpor\b", re.I)
 QUAL_RE = re.compile(r"2160p|4k|1080p|720p|480p|360p", re.I)
 
 
@@ -237,29 +265,105 @@ def classificar(s):
     }
 
 
+def consultar_addon_stremio(base_url, stremio_type, stremio_id, player):
+    if not base_url or not stremio_id:
+        return []
+    try:
+        url = f"{base_url}/stream/{stremio_type}/{stremio_id}.json"
+        response = requests.get(url, timeout=12)
+        response.raise_for_status()
+        streams = []
+        for source in response.json().get("streams", []):
+            item = classificar(source)
+            if item["tipo"] == "outro":
+                continue
+            item["player"] = player
+            streams.append(item)
+        return streams
+    except (requests.RequestException, ValueError) as exc:
+        app.logger.warning("Addon Stremio %s falhou: %s", player, exc)
+        return []
+
+
+def consultar_consumet(titulo, episodio):
+    if not CONSUMET_API_URL or not titulo:
+        return []
+    try:
+        encoded_title = requests.utils.quote(titulo)
+        search = requests.get(
+            f"{CONSUMET_API_URL}/anime/gogoanime/{encoded_title}", timeout=10
+        )
+        search.raise_for_status()
+        results = search.json().get("results", [])
+        if not results:
+            return []
+        anime_id = results[0].get("id")
+        if not anime_id:
+            return []
+        watch = requests.get(
+            f"{CONSUMET_API_URL}/anime/gogoanime/watch/{anime_id}-episode-{episodio}",
+            timeout=10,
+        )
+        watch.raise_for_status()
+        streams = []
+        for source in watch.json().get("sources", []):
+            if not source.get("url"):
+                continue
+            item = classificar({
+                "name": f"Consumet {source.get('quality') or 'HD'}",
+                "url": source["url"],
+            })
+            if item["tipo"] != "outro":
+                item["player"] = 1
+                streams.append(item)
+        return streams
+    except (requests.RequestException, ValueError) as exc:
+        app.logger.warning("Consumet falhou: %s", exc)
+        return []
+
+
 @app.get("/api/assistir/<int:tmdb_id>/<int:temporada>/<int:episodio>")
 def assistir(tmdb_id, temporada, episodio):
     media_type = request.args.get("type", "tv").lower()
+    titulo = (request.args.get("titulo") or "").strip()
     if media_type not in ("movie", "tv"):
         return jsonify({"erro": "Tipo de mídia inválido.", "streams": []}), 400
-    if not ADDON_URL:
-        return jsonify({"erro": "ADDON_URL não configurada no servidor.", "streams": []}), 503
+    if not any((PLAYER1_ADDON_URL, PLAYER2_ADDON_URL, CONSUMET_API_URL)):
+        return jsonify({"erro": "Configure ao menos uma fonte de vídeo no ambiente do backend.", "streams": []}), 503
     try:
         imdb_id = obter_imdb(tmdb_id, media_type)
-    except requests.RequestException as e:
-        return jsonify({"erro": f"Falha ao consultar o TMDB: {e}", "streams": []}), 502
+    except requests.RequestException as exc:
+        return jsonify({"erro": f"Falha ao consultar o TMDB: {exc}", "streams": []}), 502
     if not imdb_id:
         return jsonify({"erro": "Esta obra não tem IMDb ID.", "streams": []}), 404
-    stream_type = "movie" if media_type == "movie" else "series"
-    stream_id = imdb_id if media_type == "movie" else f"{imdb_id}:{temporada}:{episodio}"
-    try:
-        r = requests.get(f"{ADDON_URL}/stream/{stream_type}/{stream_id}.json", timeout=15)
-        r.raise_for_status()
-        streams = r.json().get("streams", [])
-    except (requests.RequestException, ValueError) as e:
-        return jsonify({"erro": f"O addon não respondeu: {e}", "streams": []}), 504
-    streams = [classificar(stream) for stream in streams]
-    return jsonify({"imdb_id": imdb_id, "streams": [stream for stream in streams if stream["tipo"] != "outro"]})
+    stremio_type = "movie" if media_type == "movie" else "series"
+    stremio_id = imdb_id if media_type == "movie" else f"{imdb_id}:{temporada}:{episodio}"
+    providers = []
+    if PLAYER1_ADDON_URL:
+        providers.append((consultar_addon_stremio, (PLAYER1_ADDON_URL, stremio_type, stremio_id, 1)))
+    if PLAYER2_ADDON_URL:
+        providers.append((consultar_addon_stremio, (PLAYER2_ADDON_URL, stremio_type, stremio_id, 2)))
+    if media_type == "tv" and titulo and CONSUMET_API_URL:
+        providers.append((consultar_consumet, (titulo, episodio)))
+    streams = []
+    with ThreadPoolExecutor(max_workers=max(1, len(providers))) as pool:
+        futures = [pool.submit(function, *args) for function, args in providers]
+        for future in as_completed(futures):
+            try:
+                streams.extend(future.result())
+            except Exception as exc:
+                app.logger.warning("Fonte de vídeo falhou: %s", exc)
+    return jsonify({"ok": bool(streams), "imdb_id": imdb_id, "streams": streams})
+
+
+@app.delete("/api/lista/<tmdb_id>")
+def remover_lista_por_path(tmdb_id):
+    media_type = request.args.get("media_type", "tv")
+    if media_type not in ("movie", "tv"):
+        return jsonify({"erro": "Tipo de mídia inválido."}), 400
+    run("DELETE FROM minha_lista_midias WHERE tmdb_id = ? AND media_type = ?", (str(tmdb_id), media_type))
+    return jsonify({"ok": True})
+
 
 CAMPOS_LISTA = ("tmdb_id", "media_type", "titulo", "sinopse", "nota", "ano", "capa", "banner", "categoria")
 
@@ -312,7 +416,7 @@ def progresso():
     return jsonify({"ok": True})
 
 
-@app.delete("/api/progresso/<int:tmdb_id>")
+@app.delete("/api/progresso/<tmdb_id>")
 def progresso_remover(tmdb_id):
     media_type = request.args.get("media_type", "tv")
     if media_type not in ("movie", "tv"):
@@ -534,6 +638,63 @@ def auth_me():
     if not rows:
         return jsonify({"erro": "Conta não encontrada."}), 401
     return jsonify(emitir(rows[0])["usuario"])
+
+
+def serializar_avaliacao(row):
+    criado_em = row.get("criado_em")
+    data = criado_em.isoformat() if hasattr(criado_em, "isoformat") else str(criado_em or "")
+    return {
+        "id": str(row.get("client_id") or row.get("id")),
+        "tmdb_id": str(row.get("tmdb_id")),
+        "autor": row.get("autor") or "Anônimo",
+        "nota": int(row.get("estrelas") or 0),
+        "texto": row.get("comentario") or "",
+        "data": data,
+    }
+
+
+@app.get("/api/avaliacoes/<tmdb_id>")
+def listar_avaliacoes(tmdb_id):
+    rows = run(
+        "SELECT * FROM artbetter_avaliacoes WHERE tmdb_id = ? ORDER BY criado_em DESC",
+        (str(tmdb_id),),
+        fetch=True,
+    )
+    return jsonify([serializar_avaliacao(row) for row in rows])
+
+
+@app.post("/api/avaliacoes")
+def criar_avaliacao():
+    dados = request.get_json(silent=True) or {}
+    tmdb_id = str(dados.get("tmdb_id") or "").strip()
+    autor = (dados.get("autor") or "Anônimo").strip()[:80] or "Anônimo"
+    try:
+        estrelas = int(dados.get("nota", 0))
+    except (TypeError, ValueError):
+        estrelas = 0
+    if not tmdb_id or estrelas not in (1, 2, 3, 4, 5):
+        return jsonify({"erro": "Informe uma obra e uma nota entre 1 e 5."}), 400
+    client_id = str(dados.get("id") or uuid.uuid4().hex)[:100]
+    comentario = (dados.get("texto") or "").strip()[:2000]
+    rows = run(
+        """INSERT INTO artbetter_avaliacoes (client_id,tmdb_id,autor,estrelas,comentario)
+           VALUES (?,?,?,?,?)
+           ON CONFLICT(client_id) DO UPDATE SET autor=excluded.autor,
+           estrelas=excluded.estrelas,comentario=excluded.comentario
+           RETURNING *""",
+        (client_id, tmdb_id, autor, estrelas, comentario),
+        fetch=True,
+    )
+    return jsonify({"ok": True, "item": serializar_avaliacao(rows[0])}), 201
+
+
+@app.delete("/api/avaliacoes/<review_id>")
+def apagar_avaliacao(review_id):
+    run(
+        "DELETE FROM artbetter_avaliacoes WHERE client_id = ? OR CAST(id AS TEXT) = ?",
+        (str(review_id), str(review_id)),
+    )
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":

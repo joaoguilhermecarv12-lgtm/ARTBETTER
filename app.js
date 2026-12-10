@@ -10,7 +10,6 @@ const TMDB_IMG_ORIGINAL = "https://image.tmdb.org/t/p/original";
 const SESSAO = (() => { try { return JSON.parse(localStorage.getItem("ab_user")); } catch { return null; } })();
 if (!SESSAO && localStorage.getItem("ab_convidado") !== "1") location.replace("login.html");
 
-fetch(`${API_URL}/ping`).then((r) => setStatus(r.ok)).catch(() => setStatus(false));
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -53,6 +52,23 @@ function setStatus(on) {
   el.classList.toggle("on", on);
   el.querySelector("em").textContent = on ? "API Online" : "Modo Local";
 }
+
+const API_TIMEOUT_MS = 25000;
+async function fetchBackend(path, options = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    const response = await fetch(API_URL + path, { ...options, signal: controller.signal });
+    setStatus(response.status < 500);
+    return response;
+  } catch (error) {
+    setStatus(false);
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+fetchBackend("/ping").catch(() => {});
 async function tmdbGet(path, params = {}) {
   const u = new URL(TMDB_BASE_URL + path);
   u.searchParams.set("language", "pt-BR");
@@ -139,16 +155,15 @@ async function offline(path, opts, err) {
   throw err;
 }
 async function api(path, opts) {
+  let response;
   try {
-    const r = await fetch(API_URL + path, opts);
-    if (!r.ok) throw new Error(r.status);
-    const data = await r.json();
-    setStatus(true);
-    return data;
-  } catch (e) {
-    setStatus(false);
-    return offline(path, opts, e);
+    response = await fetchBackend(path, opts);
+  } catch (error) {
+    return offline(path, opts, error);
   }
+  if (response.status >= 500) return offline(path, opts, new Error(response.status));
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
 }
 const enviar = (path, body, method = "POST") =>
   api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -286,7 +301,10 @@ function setView(html, rows) {
 function buildRows() {
   let html = "";
   const andamento = progresso.filter((p) => (p.progresso_percent || 0) < 90);
-  if (andamento.length) html += fileira("Continuar Assistindo", andamento.map(contCard).join(""), "continueRow");
+  const continuarAssistindo = andamento.length > 0
+    ? fileira("Continuar Assistindo", andamento.map(contCard).join(""), "continueRow")
+    : "";
+  html += continuarAssistindo;
   html += fileira("Top 10 no ARTBETTER", catA.slice(0, 10).map((i, n) => topCard(i, n + 1)).join(""), "top10Row");
   html += fileira("Animes &amp; Desenhos em Alta", catB.map(poster).join(""), "catalogRow");
   setView(html, true);
@@ -428,7 +446,7 @@ async function playEpisode(t, e) {
   $("#m-sources").innerHTML = "";
   $("#m-status").textContent = "Buscando fontes...";
   try {
-    const r = await api(`/api/assistir/${cur.tmdb_id}/${t}/${e}?type=${cur.media_type||"tv"}`);
+    const r = await api(`/api/assistir/${encodeURIComponent(cur.tmdb_id)}/${t}/${e}?type=${encodeURIComponent(cur.media_type||"tv")}&titulo=${encodeURIComponent(cur.titulo||"")}`);
     sources = r.streams || [];
   } catch {
     $("#m-status").textContent = "Não foi possível obter fontes. Confira se o backend está online e o ADDON_URL configurado.";
@@ -502,7 +520,7 @@ function save(modo) {
   gravarProg(e);
   if (state.backendOnline) {
     try {
-      fetch(`${API_URL}/api/progresso`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).catch(() => {});
+      fetchBackend("/api/progresso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(e) }).catch(() => {});
     } catch {}
   }
 }
@@ -757,7 +775,7 @@ function publicarAv(e) {
   refreshNotas(r.tmdb_id);
   if (state.backendOnline) {
     try {
-      fetch(`${API_URL}/api/avaliacoes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }).catch(() => {});
+      fetchBackend("/api/avaliacoes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }).catch(() => {});
     } catch {}
   }
 }
@@ -773,13 +791,13 @@ function removerAv(id) {
   renderReviews();
   refreshNotas(cur.tmdb_id);
   if (state.backendOnline) {
-    try { fetch(`${API_URL}/api/avaliacoes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {}); } catch {}
+    try { fetchBackend(`/api/avaliacoes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {}); } catch {}
   }
 }
 async function syncAv(id) {
   if (!state.backendOnline) return;
   try {
-    const r = await fetch(`${API_URL}/api/avaliacoes/${id}`);
+    const r = await fetchBackend(`/api/avaliacoes/${encodeURIComponent(id)}`);
     if (!r.ok) return;
     const remotas = await r.json();
     if (!Array.isArray(remotas)) return;
@@ -809,7 +827,7 @@ const mmss = (s) => `${pad2(Math.floor(s / 60))}:${pad2(Math.floor(s % 60))}`;
 function normProg(p){const dur=Number(p.duracao_segundos)||1440,pct=Math.max(0,Math.min(100,Math.round(Number(p.progresso_percent)||0))),tempo=p.tempo_segundos!=null?Math.floor(Number(p.tempo_segundos)||0):Math.round(dur*pct/100);return {...p,tmdb_id:String(p.tmdb_id),media_type:p.media_type||"tv",temporada:Number(p.temporada)||1,episodio:Number(p.episodio)||1,tempo_segundos:tempo,duracao_segundos:dur,progresso_percent:pct,atualizado_em:p.atualizado_em||p.atualizado||new Date(0).toISOString()};}
 function gravarProg(e){const k=mediaKey(e);gravarJSON(PROG_KEY,[e,...lerJSON(PROG_KEY,[]).filter(x=>mediaKey(x)!==k)].slice(0,100));}
 async function carregarProgresso(){const remote=await api("/api/progresso").catch(()=>[]),local=lerJSON(PROG_KEY,[]),map=new Map();(Array.isArray(remote)?remote:[]).forEach(p=>map.set(mediaKey(p),p));local.forEach(p=>map.set(mediaKey(p),p));return [...map.values()].map(normProg).sort((a,b)=>String(b.atualizado_em).localeCompare(String(a.atualizado_em)));}
-function removerProg(id,type="tv"){const k=`${type}:${id}`;gravarJSON(PROG_KEY,lerJSON(PROG_KEY,[]).filter(x=>mediaKey(x)!==k));progresso=progresso.filter(p=>mediaKey(p)!==k);fetch(`${API_URL}/api/progresso/${id}?media_type=${type}`,{method:"DELETE"}).catch(()=>{});renderWatched();if(tab==="inicio")buildRows();}function paradaCurta(p) {
+function removerProg(id,type="tv"){const k=`${type}:${id}`;gravarJSON(PROG_KEY,lerJSON(PROG_KEY,[]).filter(x=>mediaKey(x)!==k));progresso=progresso.filter(p=>mediaKey(p)!==k);fetchBackend(`/api/progresso/${encodeURIComponent(id)}?media_type=${encodeURIComponent(type)}`,{method:"DELETE"}).catch(()=>{});renderWatched();if(tab==="inicio")buildRows();}function paradaCurta(p) {
   return p.tempo_segundos > 0 ? `Parou em ${mmss(p.tempo_segundos)}` : "Iniciado";
 }
 function badgeParada(p) {
