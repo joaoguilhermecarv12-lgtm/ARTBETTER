@@ -12,7 +12,7 @@ async function fetchApi(path, options = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    return await fetchApi(path, { ...options, signal: controller.signal });
+    return await fetch(API_URL + path, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timeoutId);
   }
@@ -57,7 +57,7 @@ function concluir(d) {
   location.replace("index.html");
 }
 async function requisicao(path, body) {
-  const response = await fetch(API_URL + path, {
+  const response = await fetchApi(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
