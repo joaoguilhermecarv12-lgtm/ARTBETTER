@@ -21,6 +21,7 @@ TMDB_READ_TOKEN = os.getenv("TMDB_READ_TOKEN", "")
 ADDON_URL = os.getenv("ADDON_URL", "").rstrip("/")
 PLAYER1_ADDON_URL = os.getenv("PLAYER1_ADDON_URL", ADDON_URL).rstrip("/")
 PLAYER2_ADDON_URL = os.getenv("PLAYER2_ADDON_URL", "").rstrip("/")
+EMBED_PLAYER_URL = os.getenv("EMBED_PLAYER_URL", "https://vidsrc.cc/v2/embed").rstrip("/")
 CONSUMET_API_URL = os.getenv("CONSUMET_API_URL", "").rstrip("/")
 DATABASE_URL = os.getenv("DATABASE_URL")
 TMDB = "https://api.themoviedb.org/3"
@@ -328,41 +329,64 @@ def assistir(tmdb_id, temporada, episodio):
     titulo = (request.args.get("titulo") or "").strip()
     if media_type not in ("movie", "tv"):
         return jsonify({"erro": "Tipo de mídia inválido.", "streams": []}), 400
-    if not any((PLAYER1_ADDON_URL, PLAYER2_ADDON_URL, CONSUMET_API_URL)):
-        return jsonify({"erro": "Configure ao menos uma fonte de vídeo no ambiente do backend.", "streams": []}), 503
+
     try:
-        imdb_id = obter_imdb(tmdb_id, media_type)
+        imdb_id = obter_imdb(tmdb_id, media_type) or ""
     except requests.RequestException as exc:
-        return jsonify({"erro": f"Falha ao consultar o TMDB: {exc}", "streams": []}), 502
-    if not imdb_id:
-        return jsonify({"erro": "Esta obra não tem IMDb ID.", "streams": []}), 404
+        app.logger.warning("Não foi possível resolver IMDb ID: %s", exc)
+        imdb_id = ""
+
     stremio_type = "movie" if media_type == "movie" else "series"
-    stremio_id = imdb_id if media_type == "movie" else f"{imdb_id}:{temporada}:{episodio}"
+    stremio_id = imdb_id if media_type == "movie" else (
+        f"{imdb_id}:{temporada}:{episodio}" if imdb_id else ""
+    )
     providers = []
-    if PLAYER1_ADDON_URL:
+    if stremio_id and PLAYER1_ADDON_URL:
         providers.append((consultar_addon_stremio, (PLAYER1_ADDON_URL, stremio_type, stremio_id, 1)))
-    if PLAYER2_ADDON_URL:
+    if stremio_id and PLAYER2_ADDON_URL:
         providers.append((consultar_addon_stremio, (PLAYER2_ADDON_URL, stremio_type, stremio_id, 2)))
     if media_type == "tv" and titulo and CONSUMET_API_URL:
         providers.append((consultar_consumet, (titulo, episodio)))
+
     streams = []
-    with ThreadPoolExecutor(max_workers=max(1, len(providers))) as pool:
-        futures = [pool.submit(function, *args) for function, args in providers]
-        for future in as_completed(futures):
-            try:
-                streams.extend(future.result())
-            except Exception as exc:
-                app.logger.warning("Fonte de vídeo falhou: %s", exc)
+    if providers:
+        with ThreadPoolExecutor(max_workers=len(providers)) as pool:
+            futures = [pool.submit(function, *args) for function, args in providers]
+            for future in as_completed(futures):
+                try:
+                    streams.extend(future.result())
+                except Exception as exc:
+                    app.logger.warning("Fonte de vídeo falhou: %s", exc)
+
+    if media_type == "movie":
+        embed_urls = [
+            ("Player 2 (Embed HD)", f"{EMBED_PLAYER_URL}/movie/{tmdb_id}"),
+        ]
+        if imdb_id:
+            embed_urls.append(("Player 2 (MultiEmbed)", f"https://multiembed.mov/?video_id={imdb_id}"))
+    else:
+        embed_urls = [
+            ("Player 2 (Embed HD)", f"{EMBED_PLAYER_URL}/tv/{tmdb_id}/{temporada}/{episodio}"),
+        ]
+        if imdb_id:
+            embed_urls.append((
+                "Player 2 (MultiEmbed)",
+                f"https://multiembed.mov/?video_id={imdb_id}&s={temporada}&e={episodio}",
+            ))
+
+    for nome, url in embed_urls:
+        streams.append({
+            "nome": nome,
+            "descricao": "Servidor Embed",
+            "url": url,
+            "player": 2,
+            "tipo": "embed",
+            "titulo": nome,
+            "idioma": "Legendado",
+            "qualidade": "HD",
+        })
+
     return jsonify({"ok": bool(streams), "imdb_id": imdb_id, "streams": streams})
-
-
-@app.delete("/api/lista/<tmdb_id>")
-def remover_lista_por_path(tmdb_id):
-    media_type = request.args.get("media_type", "tv")
-    if media_type not in ("movie", "tv"):
-        return jsonify({"erro": "Tipo de mídia inválido."}), 400
-    run("DELETE FROM minha_lista_midias WHERE tmdb_id = ? AND media_type = ?", (str(tmdb_id), media_type))
-    return jsonify({"ok": True})
 
 
 CAMPOS_LISTA = ("tmdb_id", "media_type", "titulo", "sinopse", "nota", "ano", "capa", "banner", "categoria")

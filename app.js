@@ -423,6 +423,7 @@ async function toggleFav(id, type = "tv") {
 /* ---------- Modal & Player ---------- *//* ---------- Modal & Player ---------- */
 const modal = $("#modal");
 const video = $("#video");
+const playerStage = $(".player-stage");
 let cur = null, hls = null, sources = [], filtro = "todos", pend = null, lastSave = 0, now = { t: 1, e: 1 }, eps = {};
 
 const setHint = (t) => ($("#hint").textContent = t || "");
@@ -474,6 +475,12 @@ function renderSources(auto) {
 
 function stopMedia() {
   if (hls) { hls.destroy(); hls = null; }
+  const embedFrame = playerStage.querySelector("iframe[data-embed-player]");
+  if (embedFrame) {
+    embedFrame.src = "about:blank";
+    embedFrame.remove();
+  }
+  video.hidden = false;
   video.pause();
   video.removeAttribute("src");
   video.load();
@@ -485,6 +492,20 @@ function playSource(i) {
   $$(".src").forEach((b) => b.classList.toggle("active", Number(b.dataset.src) === i));
   stopMedia();
   setHint("");
+  if (s.tipo === "embed" || Number(s.player) === 2) {
+    video.hidden = true;
+    const frame = document.createElement("iframe");
+    frame.dataset.embedPlayer = "true";
+    frame.src = s.url;
+    frame.title = s.nome || s.titulo || "Player 2";
+    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    frame.allowFullscreen = true;
+    frame.setAttribute("allowfullscreen", "");
+    frame.referrerPolicy = "no-referrer";
+    frame.style.cssText = "display:block;width:100%;height:100%;min-height:240px;aspect-ratio:16/9;border:0;background:#000";
+    playerStage.appendChild(frame);
+    return;
+  }
   if (s.tipo === "hls") {
     if (window.Hls && Hls.isSupported()) {
       hls = new Hls();
