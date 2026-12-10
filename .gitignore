@@ -1,7 +1,11 @@
 .env
+.env.local
+.env.*.local
 __pycache__/
+*.py[cod]
+.venv/
+venv/
 *.db
 .DS_Store
 .neon
 node_modules/
-.env.local

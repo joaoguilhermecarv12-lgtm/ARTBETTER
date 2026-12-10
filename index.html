@@ -51,11 +51,11 @@
           aria-expanded="false"
           autocomplete="off"
         />
-        <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="Limpar busca">&#10005;</button>
-        <div class="search-dropdown hidden" id="searchDropdown" role="listbox" aria-label="Sugest&otilde;es de busca"></div>
+        <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="Limpar busca">✕</button>
+        <div class="search-dropdown hidden" id="searchDropdown" role="listbox" aria-label="Sugestões de busca"></div>
       </div>
       <div class="avatar">AB</div>
-      <button type="button" class="settings-btn" id="settingsBtn" title="Configura&ccedil;&otilde;es" aria-label="Configura&ccedil;&otilde;es" aria-haspopup="dialog">
+      <button type="button" class="settings-btn" id="settingsBtn" title="Configurações" aria-label="Configurações" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z" />
           <path d="m19.4 13.5 1.1.85-1.1 1.9-1.32-.47a7.75 7.75 0 0 1-1.2.7l-.22 1.4h-2.2l-.22-1.4a7.75 7.75 0 0 1-1.2-.7l-1.32.47-1.1-1.9 1.1-.85a7.65 7.65 0 0 1 0-1.4l-1.1-.85 1.1-1.9 1.32.47a7.75 7.75 0 0 1 1.2-.7l.22-1.4h2.2l.22 1.4a7.75 7.75 0 0 1 1.2.7l1.32-.47 1.1 1.9-1.1.85a7.65 7.65 0 0 1 0 1.4Z" transform="translate(-2.4 -1.4)" />
@@ -136,26 +136,26 @@
   <div class="settings-overlay" id="settingsOverlay" aria-hidden="true">
     <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
       <header class="settings-header">
-        <div><p class="settings-kicker">PERSONALIZE SUA EXPERI&Ecirc;NCIA</p><h2 id="settingsTitle">Configura&ccedil;&otilde;es</h2></div>
-        <button type="button" class="settings-close" id="settingsCloseBtn" aria-label="Fechar configura&ccedil;&otilde;es">&#10005;</button>
+        <div><p class="settings-kicker">PERSONALIZE SUA EXPERIÊNCIA</p><h2 id="settingsTitle">Configurações</h2></div>
+        <button type="button" class="settings-close" id="settingsCloseBtn" aria-label="Fechar configurações">✕</button>
       </header>
       <section class="settings-section" aria-labelledby="appearanceTitle">
-        <h3 id="appearanceTitle">Apar&ecirc;ncia do Sistema</h3>
+        <h3 id="appearanceTitle">Aparência do Sistema</h3>
         <div class="theme-options" role="group" aria-label="Tema do sistema">
           <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="true">
-            <span class="theme-icon" aria-hidden="true">&#127769;</span><span class="theme-copy"><b>Modo Escuro</b><small>Grafite Neutro &amp; Roxo Profundo</small></span><span class="theme-check" aria-hidden="true">&#10003;</span>
+            <span class="theme-icon" aria-hidden="true">🌙</span><span class="theme-copy"><b>Modo Escuro</b><small>Grafite Neutro &amp; Roxo Profundo</small></span><span class="theme-check" aria-hidden="true">✓</span>
           </button>
           <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">
-            <span class="theme-icon" aria-hidden="true">&#9728;&#65039;</span><span class="theme-copy"><b>Modo Claro</b><small>Claro Suave &amp; Azul Safira</small></span><span class="theme-check" aria-hidden="true">&#10003;</span>
+            <span class="theme-icon" aria-hidden="true">☀️</span><span class="theme-copy"><b>Modo Claro</b><small>Claro Suave &amp; Azul Safira</small></span><span class="theme-check" aria-hidden="true">✓</span>
           </button>
         </div>
       </section>
       <section class="settings-section" aria-labelledby="visualPrefsTitle">
-        <h3 id="visualPrefsTitle">Prefer&ecirc;ncias Visuais</h3>
+        <h3 id="visualPrefsTitle">Preferências Visuais</h3>
         <div class="preference-row"><span class="preference-copy"><b>Luz Ambiente no Banner</b><small>Brilho suave na arte em destaque</small></span><button type="button" class="prefs-toggle" data-pref="aura" role="switch" aria-checked="true" aria-label="Luz Ambiente no Banner"></button></div>
-        <div class="preference-row"><span class="preference-copy"><b>Textura Cinematogr&aacute;fica</b><small>Film grain sutil sobre a interface</small></span><button type="button" class="prefs-toggle" data-pref="grain" role="switch" aria-checked="true" aria-label="Textura Cinematogr&aacute;fica (Film Grain)"></button></div>
+        <div class="preference-row"><span class="preference-copy"><b>Textura Cinematográfica</b><small>Film grain sutil sobre a interface</small></span><button type="button" class="prefs-toggle" data-pref="grain" role="switch" aria-checked="true" aria-label="Textura Cinematográfica (Film Grain)"></button></div>
       </section>
-      <p class="settings-footer">Suas prefer&ecirc;ncias s&atilde;o salvas automaticamente neste dispositivo.</p>
+      <p class="settings-footer">Suas preferências são salvas automaticamente neste dispositivo.</p>
     </section>
   </div>
 
