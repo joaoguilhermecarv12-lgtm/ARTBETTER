@@ -18,6 +18,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const img = (u, size) => (u ? u.replace("/original/", `/${size}/`) : "");
 
 const cache = {};
+const mediaKey = (item) => `${item.media_type || "tv"}:${String(item.tmdb_id)}`;
+const getMedia = (id, type="tv") => cache[`${type}:${id}`] || cache[id];
 let lista = new Set();
 let progresso = [];
 let catA = [];
@@ -62,48 +64,48 @@ async function tmdbGet(path, params = {}) {
   if (!r.ok) throw new Error(r.status);
   return r.json();
 }
-function tmdbMapear(it) {
+function tmdbMapear(it, forcedCat) {
+  const media_type = it.media_type || (it.title && !it.name ? "movie" : "tv");
   return {
-    tmdb_id: it.id,
-    titulo: it.name || it.original_name || "",
-    sinopse: it.overview || "",
-    nota: Math.round((it.vote_average || 0) * 10) / 10,
-    ano: (it.first_air_date || "").slice(0, 4),
-    capa: it.poster_path ? `${TMDB_IMG_W500}${it.poster_path}` : null,
-    banner: it.backdrop_path ? `${TMDB_IMG_ORIGINAL}${it.backdrop_path}` : null,
-    categoria: it.original_language === "ja" ? "Anime" : "Desenho",
+    tmdb_id: String(it.id), media_type,
+    titulo: it.title || it.name || it.original_title || it.original_name || "",
+    sinopse: it.overview || "Sinopse indisponível em português.",
+    nota: Number(it.vote_average || 0).toFixed(1),
+    ano: (it.release_date || it.first_air_date || "").slice(0, 4),
+    capa: it.poster_path ? `${TMDB_IMG_W500}${it.poster_path}` : "",
+    banner: it.backdrop_path ? `${TMDB_IMG_ORIGINAL}${it.backdrop_path}` : "",
+    categoria: forcedCat || (it.original_language === "ja" ? "Anime" : "Desenho"),
+    formato: media_type === "movie" ? "Filme" : "Série",
   };
-}
-async function tmdbCatalogo(u) {
+}async function tmdbCatalogo(u) {
   const q = (u.searchParams.get("q") || "").trim();
   const cat = (u.searchParams.get("categoria") || "").toLowerCase();
   const pagina = u.searchParams.get("pagina") || "1";
-  let results;
+  const curadoria = u.searchParams.get("curadoria") || "";
   if (q) {
-    const d = await tmdbGet("/search/tv", { query: q, page: pagina });
-    results = d.results.filter((r) => (r.genre_ids || []).includes(16));
-  } else {
-    const extra = cat === "anime" ? { with_original_language: "ja" } : {};
-    const d = await tmdbGet("/discover/tv", { with_genres: 16, sort_by: "popularity.desc", page: pagina, ...extra });
-    results = d.results;
+    const [p1,p2,cs] = await Promise.all([
+      tmdbGet("/search/multi", {query:q,page:1}), tmdbGet("/search/multi", {query:q,page:2}),
+      tmdbGet("/search/collection", {query:q}),
+    ]);
+    let results = [...(p1.results||[]),...(p2.results||[])].filter(x => ["tv","movie"].includes(x.media_type) && (x.genre_ids||[]).includes(16));
+    if (cs.results?.[0]) { const c=await tmdbGet(`/collection/${cs.results[0].id}`); results=[...(c.parts||[]).map(x=>({...x,media_type:"movie"})),...results]; }
+    const seen=new Set(); return results.map(x=>tmdbMapear(x)).filter(x=>{const k=`${x.media_type}:${x.tmdb_id}`;if(seen.has(k))return false;seen.add(k);return true;});
   }
-  let itens = results.map(tmdbMapear);
-  if (cat === "anime") itens = itens.filter((i) => i.categoria === "Anime");
-  else if (cat === "desenho") itens = itens.filter((i) => i.categoria === "Desenho");
-  return itens;
-}
-async function tmdbDetalhes(id) {
-  const serie = await tmdbGet(`/tv/${id}`);
-  const ext = await tmdbGet(`/tv/${id}/external_ids`);
-  return {
-    ...tmdbMapear(serie),
-    imdb_id: ext.imdb_id || null,
-    temporadas: (serie.seasons || [])
-      .filter((s) => s.season_number > 0 && s.episode_count > 0)
-      .map((s) => ({ numero: s.season_number, nome: s.name, episodios: s.episode_count })),
-  };
-}
-const temTmdb = () => !!(TMDB_API_KEY || TMDB_READ_TOKEN);
+  let results=[];
+  if (curadoria) {
+    if(curadoria==="semana") { const d=await tmdbGet("/trending/all/week",{page:pagina}); results=(d.results||[]).filter(x=>["movie","tv"].includes(x.media_type)&&(x.genre_ids||[]).includes(16)); }
+    else { const d=await tmdbGet("/discover/movie",{with_genres:curadoria==="franquias"?"16,12,14":"16",sort_by:curadoria==="franquias"?"popularity.desc":"vote_count.desc",page:pagina}); results=(d.results||[]).map(x=>({...x,media_type:"movie"})); }
+  } else {
+    const language=cat==="anime"?{with_original_language:"ja"}:cat==="desenho"?{without_original_language:"ja"}:{};
+    const [tv,movies]=await Promise.all([tmdbGet("/discover/tv",{with_genres:16,sort_by:"popularity.desc",page:pagina,...language}),tmdbGet("/discover/movie",{with_genres:16,sort_by:"popularity.desc",page:pagina,...language})]);
+    results=[...(tv.results||[]).map(x=>({...x,media_type:"tv"})),...(movies.results||[]).map(x=>({...x,media_type:"movie"}))];
+  }
+  const seen=new Set(); return results.map(x=>tmdbMapear(x,cat==="anime"?"Anime":cat==="desenho"?"Desenho":undefined)).filter(x=>{const k=`${x.media_type}:${x.tmdb_id}`;if(seen.has(k))return false;seen.add(k);return true;});
+}async function tmdbDetalhes(id, mediaType = "tv") {
+  const detail=await tmdbGet(`/${mediaType}/${id}`), ext=await tmdbGet(`/${mediaType}/${id}/external_ids`);
+  return {...tmdbMapear({...detail,media_type:mediaType}),imdb_id:ext.imdb_id||null,belongs_to_collection:detail.belongs_to_collection||null,runtime:detail.runtime||0,
+    temporadas:(detail.seasons||[]).filter(s=>s.season_number>0&&s.episode_count>0).map(s=>({numero:s.season_number,nome:s.name,episodios:s.episode_count}))};
+}const temTmdb = () => !!(TMDB_API_KEY || TMDB_READ_TOKEN);
 async function offline(path, opts, err) {
   const u = new URL(path, "http://x");
   const m = (opts && opts.method) || "GET";
@@ -150,7 +152,7 @@ async function api(path, opts) {
 }
 const enviar = (path, body, method = "POST") =>
   api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const lembrar = (items) => items.forEach((i) => (cache[i.tmdb_id] = { ...cache[i.tmdb_id], ...i }));
+const lembrar = (items) => items.forEach((i) => (cache[mediaKey(i)] = { ...cache[mediaKey(i)], ...i, media_type:i.media_type||"tv" }));
 
 /* ---------- Componentes ---------- */
 function poster(i, top) {
@@ -171,16 +173,8 @@ function poster(i, top) {
 function topCard(i, n) {
   return `<div class="top top10-item" data-id="${i.tmdb_id}"><span class="rank rank-number">${n}</span>${poster(i, true)}</div>`;
 }
-function contCard(p) {
-  const pct = Math.max(0, Math.min(100, p.progresso_percent || 0));
-  const t = String(p.temporada).padStart(1, "0");
-  const e = String(p.episodio).padStart(2, "0");
-  return `<div class="cont" data-id="${p.tmdb_id}" data-resume="1">
-    ${img(p.banner, "w780") || p.capa ? `<img loading="lazy" src="${esc(img(p.banner, "w780") || p.capa)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}
-    <div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">T${t} E${e} • ${esc(paradaCurta(p))}</div>
-    <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
-}
-const fileira = (titulo, html, id) => `<section class="row"><h2>${titulo}</h2><div class="track row-scroller"${id ? ` id="${id}"` : ""}>${html}</div></section>`;
+function menuMarkup(p){const saved=lista.has(String(p.tmdb_id));return `<button type="button" class="watched-menu-btn" data-menu-tmdb="${esc(p.tmdb_id)}" data-media-type="${p.media_type||"tv"}" aria-label="OpÃ§Ãµes da obra" aria-expanded="false" title="Mais opÃ§Ãµes"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2.2"></circle><circle cx="12" cy="12" r="2.2"></circle><circle cx="12" cy="19" r="2.2"></circle></svg></button><div class="watched-context-menu hidden"><button class="watched-menu-item" data-action="resume">â–¶ Continuar ${p.media_type==="movie"?"Filme":`T${p.temporada}:E${String(p.episodio).padStart(2,"0")}`}</button><button class="watched-menu-item" data-action="favorite">${saved?"âœ“ Remover dos Favoritos":"+ PÃ´r em Favoritos"}</button><button class="watched-menu-item" data-action="complete">âœ“ Marcar como concluÃ­do</button><button class="watched-menu-item" data-action="restart">â†º RecomeÃ§ar do inÃ­cio</button><button class="watched-menu-item" data-action="details">â“˜ Detalhes e avaliaÃ§Ãµes</button><div class="menu-divider"></div><button class="watched-menu-item danger" data-action="remove-watched">âœ• Tirar dos assistidos</button></div>`;}
+function contCard(p){const pct=Math.max(0,Math.min(100,p.progresso_percent||0)),src=img(p.banner,"w780")||p.capa;return `<article class="cont watched-card" data-id="${p.tmdb_id}" data-media-type="${p.media_type||"tv"}" data-resume="1"><div class="thumb-16-9">${src?`<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">`:`<div class="ph">${esc(p.titulo)}</div>`}<div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">${p.media_type==="movie"?"Filme":`T${p.temporada} E${String(p.episodio).padStart(2,"0")}`} Â· ${esc(paradaCurta(p))}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div>${menuMarkup(p)}</article>`;}const fileira = (titulo, html, id) => `<section class="row"><h2>${titulo}</h2><div class="track row-scroller"${id ? ` id="${id}"` : ""}>${html}</div></section>`;
 
 /* ---------- Carrosséis horizontais ---------- */
 const carouselInstances = new Map();
@@ -381,53 +375,9 @@ let cur = null, hls = null, sources = [], filtro = "todos", pend = null, lastSav
 
 const setHint = (t) => ($("#hint").textContent = t || "");
 
-async function openModal(item, opts = {}) {
-  cur = item;
-  sugestao = !!opts.sugestao;
-  now = { t: 1, e: 1 };
-  pend = null;
-  sources = [];
-  eps = {};
-  setHint("");
-  $("#m-sources").innerHTML = "";
-  $("#m-status").textContent = "Escolha um episódio para ver as fontes.";
-  $("#m-title").textContent = item.titulo;
-  setSinopse(item.sinopse);
-  $("#episodeNow").textContent = "Escolha um episódio para começar";
-  resetFormAv();
-  renderReviews();
-  syncAv(item.tmdb_id);
-  renderModalBadges(item);
-  $("#m-fav").textContent = lista.has(item.tmdb_id) ? "✓ Na Minha Lista" : "+ Minha Lista";
-  $("#m-fav").classList.toggle("salvo", lista.has(item.tmdb_id));
-  $("#m-season").innerHTML = "";
-  $("#modalEpisodes").innerHTML = "";
-  modal.classList.add("open");
-  modal.setAttribute("aria-hidden", "false");
-  document.body.style.overflow = "hidden";
-
-  let det;
-  try { det = await api(`/api/detalhes/${item.tmdb_id}`); }
-  catch { $("#m-status").textContent = "Não foi possível carregar temporadas e episódios."; return; }
-  if (cur !== item) return;
-  cache[item.tmdb_id] = { ...item, ...det };
-  if (det.sinopse) setSinopse(det.sinopse);
-  renderModalBadges(cache[item.tmdb_id]);
-  det.temporadas.forEach((s) => (eps[s.numero] = s.episodios));
-  $("#m-season").innerHTML = det.temporadas.map((s) => `<option value="${s.numero}">${esc(s.nome || "Temporada " + s.numero)}</option>`).join("");
-  if (!det.temporadas.length) { $("#m-status").textContent = "Esta obra ainda não tem episódios cadastrados."; return; }
-
-  if (opts.resume) {
-    const p0 = lerJSON(PROG_KEY, []).find((x) => x.tmdb_id === item.tmdb_id) || progresso.find((x) => x.tmdb_id === item.tmdb_id);
-    const p = p0 && normProg(p0);
-    if (p) { now = { t: p.temporada, e: p.episodio }; pend = p.progresso_percent >= 90 ? 0 : p.tempo_segundos; }
-  } else now.t = det.temporadas[0].numero;
-  $("#m-season").value = String(now.t);
-  renderEps();
-  if (opts.autoplay || opts.resume) playEpisode(now.t, now.e);
-}
-
-function renderEps() {
+async function openModal(item,opts={}){item={...item,media_type:item.media_type||"tv"};cur=item;sugestao=!!opts.sugestao;now={t:1,e:1};pend=null;sources=[];eps={};setHint("");$("#m-sources").innerHTML="";$("#m-status").textContent="Escolha uma obra para ver as fontes.";$("#m-title").textContent=item.titulo;setSinopse(item.sinopse);$("#episodeNow").textContent="Escolha uma obra para comeÃ§ar";resetFormAv();renderReviews();syncAv(item.tmdb_id);renderModalBadges(item);$("#m-season").innerHTML="";$("#modalEpisodes").innerHTML="";$("#relatedSection").classList.add("hidden");modal.classList.add("open");modal.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";let det;try{det=await api(`/api/detalhes/${item.media_type}/${item.tmdb_id}`);}catch{$("#m-status").textContent="NÃ£o foi possÃ­vel carregar os detalhes.";return;}if(cur!==item)return;cache[mediaKey(item)]={...item,...det};if(det.sinopse)setSinopse(det.sinopse);renderModalBadges(cache[mediaKey(item)]);det.temporadas.forEach(s=>eps[s.numero]=s.episodios);$("#m-season").hidden=item.media_type==="movie";if(item.media_type==="movie"){$("#m-season").closest(".row-ctrl").classList.add("movie-controls");$("#modalEpisodes").innerHTML=`<button class="ep movie-play" data-ep="1">â–¶ Filme Completo Â· ${Number(det.runtime)||0} min</button>`;}else{$("#m-season").closest(".row-ctrl").classList.remove("movie-controls");$("#m-season").innerHTML=det.temporadas.map(s=>`<option value="${s.numero}">${esc(s.nome||"Temporada "+s.numero)}</option>`).join("");if(!det.temporadas.length){$("#m-status").textContent="Esta obra ainda nÃ£o tem episÃ³dios cadastrados.";return;}}const saved=lerJSON(PROG_KEY,[]).find(x=>mediaKey(x)===mediaKey(item))||progresso.find(x=>mediaKey(x)===mediaKey(item));if((opts.resume||opts.restart)&&saved){const p=normProg(saved);now={t:p.temporada,e:p.episodio};pend=opts.restart?0:p.tempo_segundos;}else if(item.media_type==="tv")now.t=det.temporadas[0].numero;if(item.media_type==="tv"){$("#m-season").value=String(now.t);renderEps();}loadRelated(item,det).catch(()=>{});if(opts.autoplay||opts.resume||opts.restart)playEpisode(now.t,now.e);}
+async function loadRelated(item,det){let parts=[];if(det.belongs_to_collection?.id){const c=await tmdbGet(`/collection/${det.belongs_to_collection.id}`);parts=(c.parts||[]).map(x=>tmdbMapear({...x,media_type:"movie"}));}const r=await tmdbGet(`/${item.media_type}/${item.tmdb_id}/recommendations`);const rec=(r.results||[]).filter(x=>(x.genre_ids||[]).includes(16)).map(x=>tmdbMapear({...x,media_type:x.media_type||item.media_type}));const all=[...parts,...rec],seen=new Set(),unique=all.filter(x=>{const k=mediaKey(x);if(seen.has(k)||k===mediaKey(item))return false;seen.add(k);return true;});lembrar(unique);$("#relatedTrack").innerHTML=unique.map(x=>`<button class="related-card" data-related="${esc(x.tmdb_id)}" data-media-type="${x.media_type}">${x.capa?`<img src="${esc(x.capa)}" alt="">`:""}<span>${esc(x.titulo)}</span></button>`).join("");$("#relatedSection").classList.toggle("hidden",!unique.length);}function renderEps() {
+  if (cur?.media_type === "movie" ) return;
   const n = eps[now.t] || 0;
   $("#modalEpisodes").innerHTML = Array.from({ length: n }, (_, k) => k + 1)
     .map((e) => `<button class="ep ${e === now.e ? "active" : ""}" data-ep="${e}">${String(e).padStart(2, "0")}</button>`).join("");
@@ -444,7 +394,7 @@ async function playEpisode(t, e) {
   $("#m-sources").innerHTML = "";
   $("#m-status").textContent = "Buscando fontes...";
   try {
-    const r = await api(`/api/assistir/${cur.tmdb_id}/${t}/${e}`);
+    const r = await api(`/api/assistir/${cur.tmdb_id}/${t}/${e}?type=${cur.media_type||"tv"}`);
     sources = r.streams || [];
   } catch {
     $("#m-status").textContent = "Não foi possível obter fontes. Confira se o backend está online e o ADDON_URL configurado.";
@@ -511,7 +461,7 @@ function save(modo) {
     if (ant) { const n = normProg(ant); tempo = n.tempo_segundos; dur = n.duracao_segundos; pct = Math.max(5, n.progresso_percent); }
   }
   const e = {
-    tmdb_id: cur.tmdb_id, titulo: cur.titulo, capa: cur.capa, banner: cur.banner, categoria: cur.categoria,
+    tmdb_id: cur.tmdb_id, media_type:cur.media_type||"tv", titulo: cur.titulo, capa: cur.capa, banner: cur.banner, categoria: cur.categoria,
     temporada: now.t, episodio: now.e, tempo_segundos: tempo, duracao_segundos: dur,
     progresso_percent: pct, atualizado_em: new Date().toISOString(),
   };
@@ -550,18 +500,14 @@ async function closeModal() {
 }
 
 /* ---------- Eventos ---------- */
-document.addEventListener("click", (ev) => {
-  const rm = ev.target.closest("[data-rm]");
-  if (rm) { ev.stopPropagation(); return removerProg(Number(rm.dataset.rm)); }
-  const fav = ev.target.closest("[data-fav]");
-  if (fav) { ev.stopPropagation(); return toggleFav(Number(fav.dataset.fav)); }
-  const card = ev.target.closest("[data-id]");
-  if (card && !modal.contains(card)) {
-    const it = cache[Number(card.dataset.id)];
-    if (it) openModal(it, { resume: !!card.dataset.resume });
-  }
-});
-$$(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+document.addEventListener("click",ev=>{
+ const mb=ev.target.closest("[data-menu-tmdb]");if(mb){ev.stopPropagation();const card=mb.closest(".watched-card"),open=!card.classList.contains("card-menu-open");document.querySelectorAll(".card-menu-open").forEach(c=>{c.classList.remove("card-menu-open");c.querySelector(".watched-context-menu")?.classList.add("hidden");c.querySelector("[data-menu-tmdb]")?.setAttribute("aria-expanded","false")});if(open){card.classList.add("card-menu-open");mb.setAttribute("aria-expanded","true");card.querySelector(".watched-context-menu").classList.remove("hidden")}return}
+ const act=ev.target.closest("[data-action]");if(act){ev.stopPropagation();const c=act.closest(".watched-card"),id=String(c.dataset.id),type=c.dataset.mediaType||"tv",item=getMedia(id,type)||progresso.find(x=>mediaKey(x)===`${type}:${id}`);c.classList.remove("card-menu-open");c.querySelector(".watched-context-menu")?.classList.add("hidden");if(item){switch(act.dataset.action){case"resume":openModal(item,{resume:true});break;case"favorite":toggleFav(id,type);break;case"complete":{const done={...item,progresso_percent:100,tempo_segundos:item.duracao_segundos||1440,atualizado_em:new Date().toISOString()};gravarProg(done);progresso=[done,...progresso.filter(x=>mediaKey(x)!==mediaKey(done))];enviar("/api/progresso",done);tab==="watched"?renderWatched():buildRows();break}case"restart":openModal(item,{resume:true,restart:true,autoplay:true});break;case"details":openModal(item);break;case"remove-watched":removerProg(id,type);break}}return}
+ const rel=ev.target.closest("[data-related]");if(rel){ev.stopPropagation();const it=getMedia(rel.dataset.related,rel.dataset.mediaType);if(it)openModal(it);return}
+ document.querySelectorAll(".card-menu-open").forEach(c=>{c.classList.remove("card-menu-open");c.querySelector(".watched-context-menu")?.classList.add("hidden")});
+ const fav=ev.target.closest("[data-fav]");if(fav){ev.stopPropagation();toggleFav(String(fav.dataset.fav),fav.dataset.mediaType||"tv");return}
+ const card=ev.target.closest("[data-id]");if(card&&!modal.contains(card)){const it=getMedia(card.dataset.id,card.dataset.mediaType||"tv");if(it)openModal(it,{resume:!!card.dataset.resume})}
+});$$(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 $("#m-close").onclick = closeModal;
 modal.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("open")) closeModal(); });
@@ -832,45 +778,10 @@ const PROG_REM = "artbetter_progresso_removidos";
 const pad2 = (n) => String(n).padStart(2, "0");
 const mmss = (s) => `${pad2(Math.floor(s / 60))}:${pad2(Math.floor(s % 60))}`;
 
-function normProg(p) {
-  const dur = Number(p.duracao_segundos) || 1440;
-  const pct = Math.max(0, Math.min(100, Math.round(Number(p.progresso_percent) || 0)));
-  const tempo = p.tempo_segundos != null ? Math.floor(Number(p.tempo_segundos) || 0) : Math.round((dur * pct) / 100);
-  return {
-    ...p,
-    tmdb_id: Number(p.tmdb_id),
-    temporada: Number(p.temporada) || 1,
-    episodio: Number(p.episodio) || 1,
-    tempo_segundos: tempo,
-    duracao_segundos: dur,
-    progresso_percent: pct,
-    atualizado_em: p.atualizado_em || p.atualizado || new Date(0).toISOString(),
-  };
-}
-function gravarProg(e) {
-  const lista = lerJSON(PROG_KEY, []).filter((x) => Number(x.tmdb_id) !== Number(e.tmdb_id));
-  gravarJSON(PROG_KEY, [e, ...lista].slice(0, 100));
-  gravarJSON(PROG_REM, lerJSON(PROG_REM, []).filter((id) => Number(id) !== Number(e.tmdb_id)));
-}
-async function carregarProgresso() {
-  const remotos = await api("/api/progresso").catch(() => []);
-  const locais = lerJSON(PROG_KEY, []);
-  const removidos = new Set(lerJSON(PROG_REM, []).map(Number));
-  const mapa = new Map();
-  (Array.isArray(remotos) ? remotos : []).forEach((p) => mapa.set(Number(p.tmdb_id), p));
-  locais.forEach((p) => mapa.set(Number(p.tmdb_id), p));
-  return [...mapa.values()]
-    .filter((p) => !removidos.has(Number(p.tmdb_id)))
-    .map(normProg)
-    .sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));
-}
-function removerProg(id) {
-  gravarJSON(PROG_REM, [...new Set([...lerJSON(PROG_REM, []).map(Number), id])]);
-  gravarJSON(PROG_KEY, lerJSON(PROG_KEY, []).filter((x) => Number(x.tmdb_id) !== id));
-  progresso = progresso.filter((p) => Number(p.tmdb_id) !== id);
-  renderWatched();
-}
-function paradaCurta(p) {
+function normProg(p){const dur=Number(p.duracao_segundos)||1440,pct=Math.max(0,Math.min(100,Math.round(Number(p.progresso_percent)||0))),tempo=p.tempo_segundos!=null?Math.floor(Number(p.tempo_segundos)||0):Math.round(dur*pct/100);return {...p,tmdb_id:String(p.tmdb_id),media_type:p.media_type||"tv",temporada:Number(p.temporada)||1,episodio:Number(p.episodio)||1,tempo_segundos:tempo,duracao_segundos:dur,progresso_percent:pct,atualizado_em:p.atualizado_em||p.atualizado||new Date(0).toISOString()};}
+function gravarProg(e){const k=mediaKey(e);gravarJSON(PROG_KEY,[e,...lerJSON(PROG_KEY,[]).filter(x=>mediaKey(x)!==k)].slice(0,100));}
+async function carregarProgresso(){const remote=await api("/api/progresso").catch(()=>[]),local=lerJSON(PROG_KEY,[]),map=new Map();(Array.isArray(remote)?remote:[]).forEach(p=>map.set(mediaKey(p),p));local.forEach(p=>map.set(mediaKey(p),p));return [...map.values()].map(normProg).sort((a,b)=>String(b.atualizado_em).localeCompare(String(a.atualizado_em)));}
+function removerProg(id,type="tv"){const k=`${type}:${id}`;gravarJSON(PROG_KEY,lerJSON(PROG_KEY,[]).filter(x=>mediaKey(x)!==k));progresso=progresso.filter(p=>mediaKey(p)!==k);fetch(`${API_URL}/api/progresso/${id}?media_type=${type}`,{method:"DELETE"}).catch(()=>{});renderWatched();if(tab==="inicio")buildRows();}function paradaCurta(p) {
   return p.tempo_segundos > 0 ? `Parou em ${mmss(p.tempo_segundos)}` : "Iniciado";
 }
 function badgeParada(p) {
@@ -883,19 +794,7 @@ function linhaParada(p) {
   if (p.progresso_percent >= 90) return `${base} — Episódio concluído`;
   return p.tempo_segundos > 0 ? `${base} — Parou em ${mmss(p.tempo_segundos)}` : `${base} — Iniciado`;
 }
-function wCard(p) {
-  const src = img(p.banner, "w780") || p.capa;
-  return `<article class="wcard" data-id="${p.tmdb_id}" data-resume="1">
-    <div class="wthumb">${src ? `<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">` : `<div class="ph">${esc(p.titulo)}</div>`}
-      <div class="bar"><i style="width:${p.progresso_percent}%"></i></div></div>
-    <div class="wbody">
-      <div class="wtop"><b class="t">${esc(p.titulo)}</b><button type="button" class="wrm" data-rm="${p.tmdb_id}" aria-label="Remover do histórico" title="Remover do histórico">×</button></div>
-      <div class="wmeta"><span class="badge">${esc(p.categoria || "")}</span><span class="badge">T${p.temporada}:E${pad2(p.episodio)}</span><span class="badge">${esc(badgeParada(p))}</span></div>
-      <p class="wline">${esc(linhaParada(p))}</p>
-      <button type="button" class="btn btn-p btn-primary">▶ Continuar de onde parou</button>
-    </div></article>`;
-}
-function renderWatched() {
+function wCard(p){const src=img(p.banner,"w780")||p.capa;return `<article class="wcard watched-card" data-id="${p.tmdb_id}" data-media-type="${p.media_type}" data-resume="1"><div class="wthumb thumb-16-9">${src?`<img loading="lazy" src="${esc(src)}" alt="${esc(p.titulo)}">`:`<div class="ph">${esc(p.titulo)}</div>`}<div class="bar"><i style="width:${p.progresso_percent}%"></i></div></div><div class="wbody"><div class="wtop"><b class="t">${esc(p.titulo)}</b></div><div class="wmeta"><span class="badge">${esc(p.categoria||"")}</span><span class="badge">${p.media_type==="movie"?"Filme":`T${p.temporada}:E${String(p.episodio).padStart(2,"0")}`}</span><span class="badge">${esc(badgeParada(p))}</span></div><p class="wline">${esc(linhaParada(p))}</p><button type="button" class="btn btn-p btn-primary" data-action="resume">â–¶ Continuar de onde parou</button></div>${menuMarkup(p)}</article>`;}function renderWatched() {
   $("#hero").hidden = true;
   stopHero();
   const itens = progresso.slice().sort((a, b) => String(b.atualizado_em).localeCompare(String(a.atualizado_em)));

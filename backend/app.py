@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
 from itsdangerous import BadSignature, URLSafeTimedSerializer
@@ -58,6 +59,29 @@ def init_db():
         titulo TEXT, capa TEXT, banner TEXT, categoria TEXT,
         temporada INTEGER, episodio INTEGER, progresso_percent REAL,
         atualizado TIMESTAMP DEFAULT CURRENT_TIMESTAMP)""")
+    run("""CREATE TABLE IF NOT EXISTS minha_lista_midias (
+        tmdb_id TEXT NOT NULL, media_type TEXT NOT NULL DEFAULT 'tv',
+        titulo TEXT, sinopse TEXT, nota REAL, ano TEXT, capa TEXT, banner TEXT, categoria TEXT,
+        PRIMARY KEY (tmdb_id, media_type))""")
+    run("""CREATE TABLE IF NOT EXISTS progresso_assistido_midias (
+        tmdb_id TEXT NOT NULL, media_type TEXT NOT NULL DEFAULT 'tv',
+        titulo TEXT, capa TEXT, banner TEXT, categoria TEXT,
+        temporada INTEGER, episodio INTEGER, tempo_segundos INTEGER DEFAULT 0,
+        duracao_segundos INTEGER DEFAULT 1440, progresso_percent REAL,
+        atualizado TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (tmdb_id, media_type))""")
+    for item in run("SELECT * FROM minha_lista", fetch=True):
+        run("""INSERT INTO minha_lista_midias
+            (tmdb_id,media_type,titulo,sinopse,nota,ano,capa,banner,categoria)
+            VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(tmdb_id,media_type) DO NOTHING""",
+            (str(item["tmdb_id"]), "tv", item.get("titulo"), item.get("sinopse"), item.get("nota"),
+             item.get("ano"), item.get("capa"), item.get("banner"), item.get("categoria")))
+    for item in run("SELECT * FROM progresso_assistido", fetch=True):
+        run("""INSERT INTO progresso_assistido_midias
+            (tmdb_id,media_type,titulo,capa,banner,categoria,temporada,episodio,tempo_segundos,duracao_segundos,progresso_percent,atualizado)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(tmdb_id,media_type) DO NOTHING""",
+            (str(item["tmdb_id"]), "tv", item.get("titulo"), item.get("capa"), item.get("banner"), item.get("categoria"),
+             item.get("temporada", 1), item.get("episodio", 1), 0, 1440, item.get("progresso_percent", 0), item.get("atualizado")))
 
 
 init_db()
@@ -70,17 +94,20 @@ def tmdb(path, **params):
     return r.json()
 
 
-def mapear(item):
-    data = item.get("first_air_date") or ""
+def mapear(item, forced_cat=None, forced_type=None):
+    media_type = forced_type or item.get("media_type") or ("movie" if item.get("title") and not item.get("name") else "tv")
+    data = item.get("release_date") or item.get("first_air_date") or ""
     return {
-        "tmdb_id": item["id"],
-        "titulo": item.get("name") or item.get("original_name") or "",
-        "sinopse": item.get("overview") or "",
-        "nota": round(item.get("vote_average") or 0, 1),
-        "ano": data[:4],
-        "capa": f"{IMG}w500{item['poster_path']}" if item.get("poster_path") else None,
-        "banner": f"{IMG}original{item['backdrop_path']}" if item.get("backdrop_path") else None,
-        "categoria": "Anime" if item.get("original_language") == "ja" else "Desenho",
+        "tmdb_id": str(item.get("id", item.get("tmdb_id", ""))),
+        "media_type": media_type,
+        "titulo": item.get("title") or item.get("name") or item.get("original_title") or item.get("original_name") or item.get("titulo") or "",
+        "sinopse": item.get("overview") or item.get("sinopse") or "Sinopse indisponível em português.",
+        "nota": f"{float(item.get('vote_average') or item.get('nota') or 0):.1f}",
+        "ano": data[:4] or item.get("ano", ""),
+        "capa": f"{IMG}w500{item['poster_path']}" if item.get("poster_path") else (item.get("capa") or ""),
+        "banner": f"{IMG}original{item['backdrop_path']}" if item.get("backdrop_path") else (item.get("banner") or ""),
+        "categoria": forced_cat or item.get("categoria") or ("Anime" if item.get("original_language") == "ja" else "Desenho"),
+        "formato": "Filme" if media_type == "movie" else "Série",
     }
 
 
@@ -89,47 +116,98 @@ def ping():
     return jsonify({"status": "ARTBETTER online"})
 
 
+def buscar_catalogo(query):
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        page1 = pool.submit(tmdb, "/search/multi", query=query, page=1)
+        page2 = pool.submit(tmdb, "/search/multi", query=query, page=2)
+        collection_search = pool.submit(tmdb, "/search/collection", query=query, page=1)
+        pages = [page1.result().get("results", []), page2.result().get("results", [])]
+        collections = collection_search.result().get("results", [])
+    items = [item for page in pages for item in page
+             if item.get("media_type") in ("movie", "tv") and 16 in item.get("genre_ids", [])]
+    if collections:
+        collection = tmdb(f"/collection/{collections[0]['id']}")
+        items = [dict(part, media_type="movie") for part in collection.get("parts", [])] + items
+    unique, seen = [], set()
+    for item in items:
+        media_type = item.get("media_type") or "tv"
+        key = (media_type, str(item.get("id", "")))
+        if key not in seen:
+            seen.add(key)
+            unique.append(mapear(item, forced_type=media_type))
+    return unique
+
+
 @app.get("/api/catalogo")
 def catalogo():
-    q = request.args.get("q", "").strip()
+    query = request.args.get("q", "").strip()
     categoria = request.args.get("categoria", "").strip().lower()
-    pagina = request.args.get("pagina", "1")
+    pagina = int(request.args.get("pagina", "1") or 1)
+    curadoria = request.args.get("curadoria", "")
     try:
-        if q:
-            data = tmdb("/search/tv", query=q, page=pagina)
-            results = [r for r in data.get("results", []) if 16 in r.get("genre_ids", [])]
+        if query:
+            return jsonify(buscar_catalogo(query))
+        if curadoria == "aclamados":
+            data = tmdb("/discover/movie", with_genres=16, sort_by="vote_count.desc", page=pagina)
+            results = [dict(item, media_type="movie") for item in data.get("results", [])]
+        elif curadoria == "franquias":
+            data = tmdb("/discover/movie", with_genres="16,12,14", sort_by="popularity.desc", page=pagina)
+            results = [dict(item, media_type="movie") for item in data.get("results", [])]
+        elif curadoria == "semana":
+            data = tmdb("/trending/all/week", page=pagina)
+            results = [item for item in data.get("results", [])
+                       if item.get("media_type") in ("movie", "tv") and 16 in item.get("genre_ids", [])]
         else:
-            extra = {"with_original_language": "ja"} if categoria == "anime" else {}
-            data = tmdb("/discover/tv", with_genres=16, sort_by="popularity.desc", page=pagina, **extra)
-            results = data.get("results", [])
-    except requests.RequestException as e:
+            language = {"with_original_language": "ja"} if categoria == "anime" else (
+                {"without_original_language": "ja"} if categoria == "desenho" else {})
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                tv = pool.submit(tmdb, "/discover/tv", with_genres=16, sort_by="popularity.desc", page=pagina, **language)
+                movies = pool.submit(tmdb, "/discover/movie", with_genres=16, sort_by="popularity.desc", page=pagina, **language)
+                results = [dict(item, media_type="tv") for item in tv.result().get("results", [])]
+                results += [dict(item, media_type="movie") for item in movies.result().get("results", [])]
+        forced = "Anime" if categoria == "anime" else ("Desenho" if categoria == "desenho" else None)
+        return jsonify([mapear(item, forced_cat=forced, forced_type=item.get("media_type")) for item in results])
+    except (requests.RequestException, ValueError) as e:
         return jsonify({"erro": f"Falha ao consultar o TMDB: {e}"}), 502
-    itens = [mapear(r) for r in results]
-    if categoria == "anime":
-        itens = [i for i in itens if i["categoria"] == "Anime"]
-    elif categoria == "desenho":
-        itens = [i for i in itens if i["categoria"] == "Desenho"]
-    return jsonify(itens)
 
 
-def obter_imdb(tmdb_id):
-    return tmdb(f"/tv/{tmdb_id}/external_ids").get("imdb_id")
+def obter_imdb(tmdb_id, media_type="tv"):
+    return tmdb(f"/{media_type}/{tmdb_id}/external_ids").get("imdb_id")
+
+
+def detalhes_media(media_type, tmdb_id):
+    if media_type not in ("movie", "tv"):
+        raise ValueError("Tipo de mídia inválido")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        detail = pool.submit(tmdb, f"/{media_type}/{tmdb_id}")
+        external = pool.submit(tmdb, f"/{media_type}/{tmdb_id}/external_ids")
+        item, ext = detail.result(), external.result()
+    out = mapear(item, forced_type=media_type)
+    out["imdb_id"] = ext.get("imdb_id")
+    out["belongs_to_collection"] = item.get("belongs_to_collection")
+    out["runtime"] = item.get("runtime") or 0
+    out["temporadas"] = [
+        {"numero": season["season_number"], "nome": season.get("name"), "episodios": season.get("episode_count") or 0}
+        for season in item.get("seasons", [])
+        if season.get("season_number", 0) > 0 and season.get("episode_count", 0) > 0
+    ] if media_type == "tv" else []
+    return out
+
+
+@app.get("/api/detalhes/<media_type>/<int:tmdb_id>")
+def detalhes_por_tipo(media_type, tmdb_id):
+    try:
+        return jsonify(detalhes_media(media_type, tmdb_id))
+    except (requests.RequestException, ValueError) as e:
+        return jsonify({"erro": f"Falha ao consultar o TMDB: {e}"}), 502
 
 
 @app.get("/api/detalhes/<int:tmdb_id>")
 def detalhes(tmdb_id):
     try:
-        serie = tmdb(f"/tv/{tmdb_id}")
-        imdb_id = obter_imdb(tmdb_id)
+        return jsonify(detalhes_media("tv", tmdb_id))
     except requests.RequestException as e:
         return jsonify({"erro": f"Falha ao consultar o TMDB: {e}"}), 502
-    out = mapear(serie)
-    out["imdb_id"] = imdb_id
-    out["temporadas"] = [
-        {"numero": s["season_number"], "nome": s.get("name"), "episodios": s.get("episode_count") or 0}
-        for s in serie.get("seasons", []) if s.get("season_number", 0) > 0 and s.get("episode_count", 0) > 0
-    ]
-    return jsonify(out)
 
 
 DUB_RE = re.compile(r"dublad|dual|pt-?br|portugu[eê]s|\bdub\b|\bpor\b", re.I)
@@ -161,71 +239,87 @@ def classificar(s):
 
 @app.get("/api/assistir/<int:tmdb_id>/<int:temporada>/<int:episodio>")
 def assistir(tmdb_id, temporada, episodio):
+    media_type = request.args.get("type", "tv").lower()
+    if media_type not in ("movie", "tv"):
+        return jsonify({"erro": "Tipo de mídia inválido.", "streams": []}), 400
     if not ADDON_URL:
         return jsonify({"erro": "ADDON_URL não configurada no servidor.", "streams": []}), 503
     try:
-        imdb_id = obter_imdb(tmdb_id)
+        imdb_id = obter_imdb(tmdb_id, media_type)
     except requests.RequestException as e:
         return jsonify({"erro": f"Falha ao consultar o TMDB: {e}", "streams": []}), 502
     if not imdb_id:
         return jsonify({"erro": "Esta obra não tem IMDb ID.", "streams": []}), 404
+    stream_type = "movie" if media_type == "movie" else "series"
+    stream_id = imdb_id if media_type == "movie" else f"{imdb_id}:{temporada}:{episodio}"
     try:
-        r = requests.get(f"{ADDON_URL}/stream/series/{imdb_id}:{temporada}:{episodio}.json", timeout=15)
+        r = requests.get(f"{ADDON_URL}/stream/{stream_type}/{stream_id}.json", timeout=15)
         r.raise_for_status()
         streams = r.json().get("streams", [])
     except (requests.RequestException, ValueError) as e:
         return jsonify({"erro": f"O addon não respondeu: {e}", "streams": []}), 504
-    lista = [classificar(s) for s in streams]
-    lista = [s for s in lista if s["tipo"] != "outro"]
-    return jsonify({"imdb_id": imdb_id, "streams": lista})
+    streams = [classificar(stream) for stream in streams]
+    return jsonify({"imdb_id": imdb_id, "streams": [stream for stream in streams if stream["tipo"] != "outro"]})
 
-
-CAMPOS_LISTA = ("tmdb_id", "titulo", "sinopse", "nota", "ano", "capa", "banner", "categoria")
+CAMPOS_LISTA = ("tmdb_id", "media_type", "titulo", "sinopse", "nota", "ano", "capa", "banner", "categoria")
 
 
 @app.route("/api/lista", methods=["GET", "POST", "DELETE"])
 def lista():
-    if request.method == "GET":
-        return jsonify(run("SELECT * FROM minha_lista ORDER BY rowid DESC" if not USE_PG
-                           else "SELECT * FROM minha_lista ORDER BY tmdb_id DESC", fetch=True))
     body = request.get_json(silent=True) or {}
-    if request.method == "POST":
-        if not body.get("tmdb_id"):
-            return jsonify({"erro": "tmdb_id é obrigatório"}), 400
-        vals = [body.get(c) for c in CAMPOS_LISTA]
-        run("""INSERT INTO minha_lista (tmdb_id, titulo, sinopse, nota, ano, capa, banner, categoria)
-               VALUES (?,?,?,?,?,?,?,?)
-               ON CONFLICT(tmdb_id) DO UPDATE SET titulo=excluded.titulo, sinopse=excluded.sinopse,
-               nota=excluded.nota, ano=excluded.ano, capa=excluded.capa,
-               banner=excluded.banner, categoria=excluded.categoria""", vals)
-        return jsonify({"ok": True}), 201
-    tid = request.args.get("tmdb_id") or body.get("tmdb_id")
+    media_type = body.get("media_type") or request.args.get("media_type") or "tv"
+    tid = str(request.args.get("tmdb_id") or body.get("tmdb_id") or "")
+    if media_type not in ("movie", "tv"):
+        return jsonify({"erro": "Tipo de mídia inválido."}), 400
+    if request.method == "GET":
+        return jsonify(run("SELECT * FROM minha_lista_midias ORDER BY tmdb_id DESC, media_type", fetch=True))
     if not tid:
         return jsonify({"erro": "tmdb_id é obrigatório"}), 400
-    run("DELETE FROM minha_lista WHERE tmdb_id = ?", (int(tid),))
-    return jsonify({"ok": True})
+    if request.method == "DELETE":
+        run("DELETE FROM minha_lista_midias WHERE tmdb_id = ? AND media_type = ?", (tid, media_type))
+        return jsonify({"ok": True})
+    values = [tid, media_type] + [body.get(field) for field in CAMPOS_LISTA[2:]]
+    run("""INSERT INTO minha_lista_midias
+           (tmdb_id,media_type,titulo,sinopse,nota,ano,capa,banner,categoria)
+           VALUES (?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(tmdb_id,media_type) DO UPDATE SET titulo=excluded.titulo,
+           sinopse=excluded.sinopse,nota=excluded.nota,ano=excluded.ano,capa=excluded.capa,
+           banner=excluded.banner,categoria=excluded.categoria""", values)
+    return jsonify({"ok": True}), 201
 
 
 @app.route("/api/progresso", methods=["GET", "POST"])
 def progresso():
     if request.method == "GET":
-        return jsonify(run("SELECT * FROM progresso_assistido ORDER BY atualizado DESC LIMIT 20", fetch=True))
-    b = request.get_json(silent=True) or {}
-    if not b.get("tmdb_id"):
+        return jsonify(run("SELECT * FROM progresso_assistido_midias ORDER BY atualizado DESC LIMIT 100", fetch=True))
+    body = request.get_json(silent=True) or {}
+    if not body.get("tmdb_id"):
         return jsonify({"erro": "tmdb_id é obrigatório"}), 400
-    run("""INSERT INTO progresso_assistido
-           (tmdb_id, titulo, capa, banner, categoria, temporada, episodio, progresso_percent)
-           VALUES (?,?,?,?,?,?,?,?)
-           ON CONFLICT(tmdb_id) DO UPDATE SET titulo=excluded.titulo, capa=excluded.capa,
-           banner=excluded.banner, categoria=excluded.categoria, temporada=excluded.temporada,
-           episodio=excluded.episodio, progresso_percent=excluded.progresso_percent,
-           atualizado=CURRENT_TIMESTAMP""",
-        (b["tmdb_id"], b.get("titulo"), b.get("capa"), b.get("banner"), b.get("categoria"),
-         b.get("temporada", 1), b.get("episodio", 1), b.get("progresso_percent", 0)))
+    media_type = body.get("media_type") or "tv"
+    if media_type not in ("movie", "tv"):
+        return jsonify({"erro": "Tipo de mídia inválido."}), 400
+    values = (str(body["tmdb_id"]), media_type, body.get("titulo"), body.get("capa"), body.get("banner"),
+              body.get("categoria"), body.get("temporada", 1), body.get("episodio", 1),
+              body.get("tempo_segundos", 0), body.get("duracao_segundos", 1440), body.get("progresso_percent", 0))
+    run("""INSERT INTO progresso_assistido_midias
+           (tmdb_id,media_type,titulo,capa,banner,categoria,temporada,episodio,tempo_segundos,duracao_segundos,progresso_percent)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?)
+           ON CONFLICT(tmdb_id,media_type) DO UPDATE SET titulo=excluded.titulo,capa=excluded.capa,
+           banner=excluded.banner,categoria=excluded.categoria,temporada=excluded.temporada,
+           episodio=excluded.episodio,tempo_segundos=excluded.tempo_segundos,
+           duracao_segundos=excluded.duracao_segundos,progresso_percent=excluded.progresso_percent,
+           atualizado=CURRENT_TIMESTAMP""", values)
     return jsonify({"ok": True})
 
 
-# ---------- Autenticação ----------
+@app.delete("/api/progresso/<int:tmdb_id>")
+def progresso_remover(tmdb_id):
+    media_type = request.args.get("media_type", "tv")
+    if media_type not in ("movie", "tv"):
+        return jsonify({"erro": "Tipo de mídia inválido."}), 400
+    run("DELETE FROM progresso_assistido_midias WHERE tmdb_id = ? AND media_type = ?", (str(tmdb_id), media_type))
+    return jsonify({"ok": True})
+
 SECRET_KEY = os.getenv("SECRET_KEY", "troque-esta-chave-em-producao")
 GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 signer = URLSafeTimedSerializer(SECRET_KEY)
