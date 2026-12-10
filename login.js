@@ -1,5 +1,5 @@
 // Troque pela URL do seu backend no Render (use a mesma do app.js)
-const API_URL = "http://localhost:5000";
+const API_URL = "https://artbetter.onrender.com";
 // Client ID do Google (Google Cloud Console > APIs e serviços > Credenciais). Vazio = botão do Google oculto.
 let GOOGLE_CLIENT_ID = "";
 let googleLibraryReady = false;
@@ -7,6 +7,16 @@ let googleInitialized = false;
 if (localStorage.getItem("ab_token")) location.replace("index.html");
 
 const $ = (s) => document.querySelector(s);
+const API_TIMEOUT_MS = 30000;
+async function fetchApi(path, options = {}) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  try {
+    return await fetchApi(path, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 let modo = "entrar";
 let identificador = "email";
 
@@ -115,7 +125,7 @@ function iniciarGoogle() {
 
 async function carregarConfigGoogle() {
   try {
-    const response = await fetch(`${API_URL}/api/config`);
+    const response = await fetchApi("/api/config");
     if (response.ok) {
       const config = await response.json();
       GOOGLE_CLIENT_ID = config.google_client_id || "";

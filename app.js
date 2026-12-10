@@ -53,22 +53,20 @@ function setStatus(on) {
   el.querySelector("em").textContent = on ? "API Online" : "Modo Local";
 }
 
-const API_TIMEOUT_MS = 25000;
+const API_TIMEOUT_MS = 30000;
 async function fetchBackend(path, options = {}) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
   try {
-    const response = await fetch(API_URL + path, { ...options, signal: controller.signal });
-    setStatus(response.status < 500);
-    return response;
+    return await fetch(API_URL + path, { ...options, signal: controller.signal });
   } catch (error) {
-    setStatus(false);
+    if (error instanceof TypeError || error?.name === "AbortError") setStatus(false);
     throw error;
   } finally {
     clearTimeout(timeoutId);
   }
 }
-fetchBackend("/ping").catch(() => {});
+fetchBackend("/ping").then((response) => setStatus(response.ok)).catch(() => setStatus(false));
 async function tmdbGet(path, params = {}) {
   const u = new URL(TMDB_BASE_URL + path);
   u.searchParams.set("language", "pt-BR");
@@ -159,9 +157,9 @@ async function api(path, opts) {
   try {
     response = await fetchBackend(path, opts);
   } catch (error) {
-    return offline(path, opts, error);
+    if (error instanceof TypeError || error?.name === "AbortError") return offline(path, opts, error);
+    throw error;
   }
-  if (response.status >= 500) return offline(path, opts, new Error(response.status));
   if (!response.ok) throw new Error(response.status);
   return response.json();
 }
