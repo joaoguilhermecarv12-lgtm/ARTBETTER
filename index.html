@@ -12,7 +12,16 @@
       try {
         const theme = localStorage.getItem("artbetter_theme");
         if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
-      } catch {}
+        const token = localStorage.getItem("ab_token");
+        const user = JSON.parse(localStorage.getItem("ab_user") || "null");
+        if (!token || !user) location.replace("login.html");
+      } catch {
+        try {
+          localStorage.removeItem("ab_token");
+          localStorage.removeItem("ab_user");
+        } catch {}
+        location.replace("login.html");
+      }
     })();
   </script>
   <link rel="stylesheet" href="style.css">

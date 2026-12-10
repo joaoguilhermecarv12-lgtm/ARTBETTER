@@ -1,10 +1,15 @@
-// Troque pela URL do seu backend no Render (use a mesma do app.js)
+﻿// Troque pela URL do seu backend no Render (use a mesma do app.js)
 const API_URL = "https://artbetter.onrender.com";
 // Client ID do Google (Google Cloud Console > APIs e serviços > Credenciais). Vazio = botão do Google oculto.
 let GOOGLE_CLIENT_ID = "";
 let googleLibraryReady = false;
 let googleInitialized = false;
-if (localStorage.getItem("ab_token")) location.replace("index.html");
+try {
+  if (localStorage.getItem("ab_token") && JSON.parse(localStorage.getItem("ab_user") || "null")) location.replace("index.html");
+} catch {
+  localStorage.removeItem("ab_token");
+  localStorage.removeItem("ab_user");
+}
 
 const $ = (s) => document.querySelector(s);
 const API_TIMEOUT_MS = 30000;
@@ -51,9 +56,9 @@ function setModo(m) {
   msg("");
 }
 function concluir(d) {
+  if (!d?.token || !d?.usuario) throw new Error("O servidor não retornou uma sessão válida. Tente novamente.");
   localStorage.setItem("ab_token", d.token);
   localStorage.setItem("ab_user", JSON.stringify(d.usuario));
-  localStorage.removeItem("ab_convidado");
   location.replace("index.html");
 }
 async function requisicao(path, body) {
@@ -73,7 +78,7 @@ async function enviar(path, body) {
   try {
     concluir(await requisicao(path, body));
   } catch (e) {
-    msg(e instanceof TypeError ? "Não foi possível falar com o servidor. Confira o API_URL ou entre sem conta." : e.message);
+    msg(e?.name === "AbortError" ? "O servidor demorou mais que o esperado. Tente novamente." : e instanceof TypeError ? "Não foi possível falar com o servidor. Confira sua conexão e tente novamente." : e.message || "Não foi possível entrar. Confira os dados e tente novamente.");
   } finally {
     clearTimeout(lento);
     $("#enviar").disabled = false;
@@ -98,11 +103,6 @@ $("#form").addEventListener("submit", (e) => {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return msg("Informe um e-mail válido.");
   enviar(modo === "criar" ? "/api/auth/registro" : "/api/auth/login", { nome, email, senha });
 });
-$("#convidado").addEventListener("click", () => {
-  localStorage.setItem("ab_convidado", "1");
-  location.replace("index.html");
-});
-
 function iniciarGoogle() {
   if (!window.google) return;
   googleLibraryReady = true;
@@ -143,3 +143,4 @@ $("#google-fallback").addEventListener("click", () => {
 window.iniciarGoogle = iniciarGoogle;
 carregarConfigGoogle();
 if (window.google) iniciarGoogle();
+
