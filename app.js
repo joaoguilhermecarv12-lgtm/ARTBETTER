@@ -180,20 +180,108 @@ function contCard(p) {
     <div class="info"><div class="t">${esc(p.titulo)}</div><div class="e">T${t} E${e} • ${esc(paradaCurta(p))}</div>
     <div class="bar"><i style="width:${pct}%"></i></div></div></div>`;
 }
-const fileira = (titulo, html) => `<section class="row"><h2>${titulo}</h2><div class="track">${html}</div></section>`;
+const fileira = (titulo, html, id) => `<section class="row"><h2>${titulo}</h2><div class="track row-scroller"${id ? ` id="${id}"` : ""}>${html}</div></section>`;
+
+/* ---------- Carrosséis horizontais ---------- */
+const carouselInstances = new Map();
+
+function setupCarouselArrows(scroller) {
+  if (!scroller) return;
+  const existingUpdate = carouselInstances.get(scroller);
+  if (existingUpdate) { existingUpdate(); return; }
+
+  let wrapper = scroller.parentElement;
+  if (!wrapper || !wrapper.classList.contains("row-carousel-wrap")) {
+    wrapper = document.createElement("div");
+    wrapper.className = "row-carousel-wrap";
+    scroller.parentNode.insertBefore(wrapper, scroller);
+    wrapper.appendChild(scroller);
+  }
+
+  let prev = wrapper.querySelector(":scope > .carousel-arrow.prev");
+  if (!prev) {
+    prev = document.createElement("button");
+    prev.type = "button";
+    prev.className = "carousel-arrow prev is-hidden";
+    prev.setAttribute("aria-label", "Voltar lista");
+    prev.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6"/></svg>';
+  }
+
+  let next = wrapper.querySelector(":scope > .carousel-arrow.next");
+  if (!next) {
+    next = document.createElement("button");
+    next.type = "button";
+    next.className = "carousel-arrow next is-hidden";
+    next.setAttribute("aria-label", "Avançar lista");
+    next.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg>';
+  }
+
+  wrapper.insertBefore(prev, scroller);
+  wrapper.appendChild(next);
+
+  function updateArrowVisibility() {
+    const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+    if (maxScroll <= 12) {
+      prev.classList.add("is-hidden");
+      next.classList.add("is-hidden");
+      return;
+    }
+    prev.classList.toggle("is-hidden", scroller.scrollLeft <= 12);
+    next.classList.toggle("is-hidden", scroller.scrollLeft >= maxScroll - 12);
+  }
+
+  prev.addEventListener("click", () => {
+    scroller.scrollBy({ left: -Math.max(320, scroller.clientWidth * 0.78), behavior: "smooth" });
+  });
+  next.addEventListener("click", () => {
+    scroller.scrollBy({ left: Math.max(320, scroller.clientWidth * 0.78), behavior: "smooth" });
+  });
+  scroller.addEventListener("scroll", updateArrowVisibility, { passive: true });
+  const contentObserver = new MutationObserver(updateArrowVisibility);
+  contentObserver.observe(scroller, { childList: true });
+
+  carouselInstances.set(scroller, updateArrowVisibility);
+  updateArrowVisibility();
+  requestAnimationFrame(updateArrowVisibility);
+}
+
+window.addEventListener("resize", () => {
+  for (const [scroller, update] of carouselInstances) {
+    if (!scroller.isConnected) carouselInstances.delete(scroller);
+    else update();
+  }
+});
+
+const carouselDomObserver = new MutationObserver((records) => {
+  const newScrollers = new Set();
+  records.forEach((record) => record.addedNodes.forEach((node) => {
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
+    if (node.matches(".row-scroller")) newScrollers.add(node);
+    node.querySelectorAll(".row-scroller").forEach((scroller) => newScrollers.add(scroller));
+  }));
+  for (const [scroller] of carouselInstances) {
+    if (!scroller.isConnected) carouselInstances.delete(scroller);
+  }
+  newScrollers.forEach(setupCarouselArrows);
+});
+carouselDomObserver.observe($("#view"), { childList: true, subtree: true });
 
 /* ---------- Views ---------- */
 function setView(html, rows) {
   const v = $("#view");
   v.className = rows ? "rows" : "";
   v.innerHTML = html;
+  for (const [scroller] of carouselInstances) {
+    if (!scroller.isConnected) carouselInstances.delete(scroller);
+  }
+  v.querySelectorAll(".row-scroller").forEach(setupCarouselArrows);
 }
 function buildRows() {
   let html = "";
   const andamento = progresso.filter((p) => (p.progresso_percent || 0) < 90);
-  if (andamento.length) html += fileira("Continuar Assistindo", andamento.map(contCard).join(""));
-  html += fileira("Top 10 no ARTBETTER", catA.slice(0, 10).map((i, n) => topCard(i, n + 1)).join(""));
-  html += fileira("Animes &amp; Desenhos em Alta", catB.map(poster).join(""));
+  if (andamento.length) html += fileira("Continuar Assistindo", andamento.map(contCard).join(""), "continueRow");
+  html += fileira("Top 10 no ARTBETTER", catA.slice(0, 10).map((i, n) => topCard(i, n + 1)).join(""), "top10Row");
+  html += fileira("Animes &amp; Desenhos em Alta", catB.map(poster).join(""), "catalogRow");
   setView(html, true);
 }
 function showGrid(titulo, items, vazio) {
