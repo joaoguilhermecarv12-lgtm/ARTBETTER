@@ -32,3 +32,15 @@ input::placeholder{color:var(--text-muted)}
 .convidado{align-self:center;font-size:13px;font-weight:700;color:var(--text-muted);padding:4px 8px;transition:color 200ms ease-out}
 .convidado:hover{color:var(--text-main)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.google-placeholder{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:10px;padding:9px 16px;border:1px solid #747775;border-radius:9999px;background:#fff;color:#1f1f1f;font:600 14px/20px Arial,sans-serif;transition:background 160ms ease-out,box-shadow 160ms ease-out}
+.google-placeholder:hover{background:#f7f8f8;box-shadow:0 1px 3px rgba(0,0,0,.24)}
+.google-mark{font:800 19px/20px Arial,sans-serif;background:conic-gradient(from -45deg,#4285f4 0 25%,#34a853 25% 50%,#fbbc05 50% 75%,#ea4335 75%);color:transparent;background-clip:text;-webkit-background-clip:text}
+.identificador{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:8px;background:var(--bg-surface);border:1px solid var(--outline)}
+.identificador button{padding:8px;border-radius:6px;font-weight:700;font-size:14px;color:var(--text-muted);transition:all 200ms ease-out}
+.identificador button.on{background:var(--surface-elevated);color:var(--text-main)}
+#codigo-bloco{display:flex;flex-direction:column;gap:8px}
+#codigo-bloco[hidden]{display:none}
+#codigo-bloco label{font-size:13px;font-weight:700;color:var(--text-main)}
+.dica-codigo{font-size:12px;line-height:18px;color:var(--text-muted)}
+.reenviar-codigo{align-self:flex-start;color:var(--accent-mist);font-size:12px;font-weight:700;padding:2px 0}.reenviar-codigo:hover{color:var(--text-main)}
