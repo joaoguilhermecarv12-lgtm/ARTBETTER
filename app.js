@@ -1,5 +1,5 @@
 // Troque pela URL pública do seu backend no Render (ex.: https://artbetter-api.onrender.com)
-const API_URL = "http://localhost:5000";
+const API_URL = "https://artbetter.onrender.com";
 // Chaves do TMDB usadas só quando o backend está offline (leitura do catálogo). Atenção: ficam visíveis no navegador.
 const TMDB_API_KEY = "06a41b8edfccb6e825c9f1e51e26f59a";
 const TMDB_READ_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIwNmE0MWI4ZWRmY2NiNmU4MjVjOWYxZTUxZTI2ZjU5YSIsIm5iZiI6MTc5NjY5NzM0My44LCJzdWIiOiI2YjE3NmNmZjUwODcxNTY5NWMzYmYwODYiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.FdEoLMxRu8tnAt_0iBv3Leh1H6aqdngsXVB-p1DKR6o";
