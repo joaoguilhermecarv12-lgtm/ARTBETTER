@@ -1,4 +1,4 @@
-﻿// Troque pela URL do seu backend no Render (use a mesma do app.js)
+// Troque pela URL do seu backend no Render (use a mesma do app.js)
 const API_URL = "https://artbetter.onrender.com";
 // Client ID do Google (Google Cloud Console > APIs e serviços > Credenciais). Vazio = botão do Google oculto.
 let GOOGLE_CLIENT_ID = "";
@@ -143,4 +143,3 @@ $("#google-fallback").addEventListener("click", () => {
 window.iniciarGoogle = iniciarGoogle;
 carregarConfigGoogle();
 if (window.google) iniciarGoogle();
-

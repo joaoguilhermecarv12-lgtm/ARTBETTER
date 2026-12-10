@@ -117,7 +117,7 @@ def tmdb(path, **params):
     return r.json()
 
 
-def mapear(item, forced_cat=None, forced_type=None):
+def _mapear_base(item, forced_cat=None, forced_type=None):
     media_type = forced_type or item.get("media_type") or ("movie" if item.get("title") and not item.get("name") else "tv")
     data = item.get("release_date") or item.get("first_air_date") or ""
     return {
@@ -132,6 +132,18 @@ def mapear(item, forced_cat=None, forced_type=None):
         "categoria": forced_cat or item.get("categoria") or ("Anime" if item.get("original_language") == "ja" else "Desenho"),
         "formato": "Filme" if media_type == "movie" else "Série",
     }
+
+
+def mapear(item, forced_cat=None, forced_type=None):
+    data = _mapear_base(item, forced_cat=forced_cat, forced_type=forced_type)
+    data.update({
+        "id": data["tmdb_id"],
+        "imdb_id": item.get("imdb_id"),
+        "title": data["titulo"],
+        "poster": data["capa"],
+        "backdrop": data["banner"],
+    })
+    return data
 
 
 @app.get("/")

@@ -8,7 +8,7 @@ const TMDB_IMG_W500 = "https://image.tmdb.org/t/p/w500";
 const TMDB_IMG_ORIGINAL = "https://image.tmdb.org/t/p/original";
 
 const SESSAO = (() => { try { return JSON.parse(localStorage.getItem("ab_user")); } catch { return null; } })();
-if (!SESSAO && localStorage.getItem("ab_convidado") !== "1") location.replace("login.html");
+if (!localStorage.getItem("ab_token") || !SESSAO) location.replace("login.html");
 
 
 const $ = (s) => document.querySelector(s);
@@ -54,13 +54,13 @@ function setStatus(on) {
 }
 
 const API_TIMEOUT_MS = 30000;
-async function fetchBackend(path, options = {}) {
+async function fetchBackend(path, options = {}, { timeoutMs = API_TIMEOUT_MS, reportNetworkFailure = true } = {}) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(API_URL + path, { ...options, signal: controller.signal });
   } catch (error) {
-    if (error instanceof TypeError || error?.name === "AbortError") setStatus(false);
+    if (reportNetworkFailure && (error instanceof TypeError || error?.name === "AbortError")) setStatus(false);
     throw error;
   } finally {
     clearTimeout(timeoutId);
@@ -91,7 +91,46 @@ function tmdbMapear(it, forcedCat) {
     categoria: forcedCat || (it.original_language === "ja" ? "Anime" : "Desenho"),
     formato: media_type === "movie" ? "Filme" : "Série",
   };
-}async function tmdbCatalogo(u) {
+}
+function normalizarCatalogo(data) {
+  const items = Array.isArray(data) ? data : (data?.results || data?.items || data?.animes || data?.desenhos || []);
+  if (!Array.isArray(items)) return [];
+  return items.filter((item) => item && typeof item === "object").map((item) => {
+    const id = item.tmdb_id ?? item.id;
+    return {
+      ...item,
+      id: id == null ? "" : String(id),
+      tmdb_id: id == null ? "" : String(id),
+      imdb_id: item.imdb_id || null,
+      media_type: item.media_type || (item.title && !item.name ? "movie" : "tv"),
+      titulo: item.titulo || item.title || item.name || "",
+      title: item.title || item.titulo || item.name || "",
+      capa: item.capa || item.poster || "",
+      poster: item.poster || item.capa || "",
+      banner: item.banner || item.backdrop || "",
+      backdrop: item.backdrop || item.banner || "",
+      categoria: item.categoria || "Desenho",
+      nota: item.nota ?? item.vote_average ?? 0,
+      sinopse: item.sinopse || item.overview || "Sinopse indisponível em português.",
+    };
+  }).filter((item) => item.tmdb_id);
+}
+async function catalogoFallback(path) {
+  const url = new URL(path, "http://x");
+  try {
+    const tmdbItems = normalizarCatalogo(await tmdbCatalogo(url));
+    if (tmdbItems.length) return tmdbItems;
+  } catch {}
+  const query = (url.searchParams.get("q") || "").toLocaleLowerCase("pt-BR");
+  const category = (url.searchParams.get("categoria") || "").toLocaleLowerCase("pt-BR");
+  const localItems = normalizarCatalogo(FALLBACK).filter((item) => {
+    const matchesQuery = !query || item.titulo.toLocaleLowerCase("pt-BR").includes(query);
+    const matchesCategory = !category || item.categoria.toLocaleLowerCase("pt-BR") === category;
+    return matchesQuery && matchesCategory;
+  });
+  return url.searchParams.get("pagina") === "2" ? localItems.reverse() : localItems;
+}
+async function tmdbCatalogo(u) {
   const q = (u.searchParams.get("q") || "").trim();
   const cat = (u.searchParams.get("categoria") || "").toLowerCase();
   const pagina = u.searchParams.get("pagina") || "1";
@@ -153,6 +192,16 @@ async function offline(path, opts, err) {
   throw err;
 }
 async function api(path, opts) {
+  const isCatalog = new URL(path, "http://x").pathname === "/api/catalogo";
+  if (isCatalog) {
+    try {
+      const response = await fetchBackend(path, opts, { timeoutMs: 25000, reportNetworkFailure: false });
+      if (!response.ok) throw new Error(`Catálogo respondeu HTTP ${response.status}`);
+      const items = normalizarCatalogo(await response.json());
+      if (items.length) return items;
+    } catch {}
+    return catalogoFallback(path);
+  }
   let response;
   try {
     response = await fetchBackend(path, opts);
@@ -369,9 +418,9 @@ async function loadInicio() {
     api("/api/catalogo?pagina=2"),
     carregarProgresso(),
   ]);
-  catA = a; catB = b; progresso = p;
-  lembrar(a); lembrar(b); lembrar(p.map((x) => ({ ...x })));
-  heroItems = a.slice(0, 5);
+  catA = normalizarCatalogo(a); catB = normalizarCatalogo(b); progresso = p;
+  lembrar(catA); lembrar(catB); lembrar(p.map((x) => ({ ...x })));
+  heroItems = catA.slice(0, 5);
   heroIdx = 0;
   $("#hero").hidden = false;
   showHero(0, false);
@@ -988,14 +1037,21 @@ inicializarConfiguracoes();
   a.setAttribute("role", "button");
   a.style.cursor = "pointer";
   if (SESSAO) {
-    a.textContent = (SESSAO.nome || "AB").trim().slice(0, 2).toUpperCase();
-    a.title = `${SESSAO.nome} · clique para sair`;
+    const nome = (SESSAO.nome || SESSAO.email || SESSAO.telefone || "AB").trim();
+    const iniciais = nome.split(/[\s@]+/).filter(Boolean).slice(0, 2).map((parte) => parte.charAt(0)).join("").toUpperCase() || "AB";
+    if (SESSAO.avatar) {
+      const avatar = document.createElement("img");
+      avatar.src = SESSAO.avatar;
+      avatar.alt = `Avatar de ${nome}`;
+      a.replaceChildren(avatar);
+    } else a.textContent = iniciais;
+    a.title = `${nome} · clique para sair`;
   } else a.title = "Entrar na sua conta";
   const acao = () => {
     if (!SESSAO) return (location.href = "login.html");
     if (confirm("Sair da conta?")) {
-      ["ab_token", "ab_user", "ab_convidado"].forEach((k) => localStorage.removeItem(k));
-      location.href = "login.html";
+      ["ab_token", "ab_user"].forEach((k) => localStorage.removeItem(k));
+      location.replace("login.html");
     }
   };
   a.addEventListener("click", acao);
