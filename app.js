@@ -27,6 +27,7 @@ let heroIdx = 0;
 let heroTimer = null;
 let tab = "inicio";
 let buscaToken = 0;
+let debounce;
 
 const state = { backendOnline: false };
 const FALLBACK = [
@@ -202,7 +203,9 @@ function showGrid(titulo, items, vazio) {
 }
 async function setTab(t) {
   tab = t;
-  $("#busca").value = "";
+  $("#searchInput").value = "";
+  $("#searchClearBtn").classList.add("hidden");
+  hideSearchDropdown();
   $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === t));
   window.scrollTo({ top: 0 });
   try {
@@ -452,7 +455,7 @@ async function closeModal() {
   try {
     progresso = await carregarProgresso();
     lembrar(progresso);
-    if (!$("#busca").value) { if (tab === "inicio") buildRows(); else if (tab === "watched") renderWatched(); }
+    if (!$("#searchInput").value) { if (tab === "inicio") buildRows(); else if (tab === "watched") renderWatched(); }
   } catch {}
 }
 
@@ -478,24 +481,86 @@ $("#modalEpisodes").addEventListener("click", (e) => { const b = e.target.closes
 $("#m-filters").addEventListener("click", (e) => { const c = e.target.closest("[data-f]"); if (c) { filtro = c.dataset.f; renderSources(false); } });
 $("#m-sources").addEventListener("click", (e) => { const b = e.target.closest("[data-src]"); if (b) playSource(Number(b.dataset.src)); });
 
-let debounce;
-$("#busca").addEventListener("input", (e) => {
+function hideSearchDropdown() {
+  const dropdown = $("#searchDropdown");
+  dropdown.classList.add("hidden");
+  dropdown.innerHTML = "";
+  $("#searchInput").setAttribute("aria-expanded", "false");
+}
+
+function showSearchDropdown(message) {
+  const dropdown = $("#searchDropdown");
+  dropdown.innerHTML = `<p class="search-message" role="status">${esc(message)}</p>`;
+  dropdown.classList.remove("hidden");
+  $("#searchInput").setAttribute("aria-expanded", "true");
+}
+
+function renderSearchDropdown(items, query) {
+  const dropdown = $("#searchDropdown");
+  if (!items.length) {
+    showSearchDropdown("Nenhuma obra encontrada. Tente outro título.");
+    return;
+  }
+  dropdown.innerHTML = items.slice(0, 7).map((item) => {
+    const capa = img(item.capa, "w92");
+    const imagem = capa
+      ? `<img loading="lazy" src="${esc(capa)}" alt="" onerror="this.remove()">`
+      : `<span class="search-option-art" aria-hidden="true">${esc((item.titulo || "?").trim().charAt(0).toUpperCase())}</span>`;
+    return `<button type="button" class="search-option" role="option" aria-label="Abrir ${esc(item.titulo)}" data-id="${Number(item.tmdb_id)}">
+      ${imagem}<span class="search-option-copy"><span class="search-option-title">${esc(item.titulo)}</span>
+      <span class="search-option-meta">${esc(item.categoria || "Obra")}${item.ano ? ` · ${esc(item.ano)}` : ""}</span></span></button>`;
+  }).join("");
+  dropdown.setAttribute("aria-label", `Sugestões para ${query}`);
+  dropdown.classList.remove("hidden");
+  $("#searchInput").setAttribute("aria-expanded", "true");
+}
+
+$("#searchInput").addEventListener("input", (event) => {
   clearTimeout(debounce);
-  const q = e.target.value.trim();
+  const query = event.target.value.trim();
+  const token = ++buscaToken;
+  $("#searchClearBtn").classList.toggle("hidden", !query);
+  if (query.length < 2) {
+    hideSearchDropdown();
+    setTab(tab);
+    return;
+  }
+  showSearchDropdown("Buscando no catálogo...");
   debounce = setTimeout(async () => {
-    const token = ++buscaToken;
-    if (q.length < 2) return setTab(tab);
     try {
-      const r = await api(`/api/catalogo?q=${encodeURIComponent(q)}`);
+      const items = await api(`/api/catalogo?q=${encodeURIComponent(query)}`);
       if (token !== buscaToken) return;
-      lembrar(r);
-      showGrid(`Resultados para “${esc(q)}”`, r, "Nada encontrado. Tente outro título.");
+      lembrar(items);
+      renderSearchDropdown(items, query);
+      showGrid(`Resultados para “${esc(query)}”`, items, "Nada encontrado. Tente outro título.");
+      $("#searchDropdown").classList.remove("hidden");
     } catch {
+      if (token !== buscaToken) return;
+      showSearchDropdown("Não foi possível consultar o catálogo agora.");
       showGrid("Busca indisponível", [], "Não foi possível consultar o catálogo agora.");
     }
-  }, 400);
+  }, 220);
 });
 
+$("#searchClearBtn").addEventListener("click", () => {
+  $("#searchInput").value = "";
+  $("#searchInput").focus();
+  $("#searchClearBtn").classList.add("hidden");
+  buscaToken++;
+  clearTimeout(debounce);
+  hideSearchDropdown();
+  setTab(tab);
+});
+
+$("#searchDropdown").addEventListener("click", (event) => {
+  if (event.target.closest("[data-id]")) hideSearchDropdown();
+});
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("#searchWrap")) hideSearchDropdown();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#searchDropdown").classList.contains("hidden")) hideSearchDropdown();
+});
 /* ---------- Sinopse & Avaliações ---------- */
 const AV_KEY = "artbetter_avaliacoes";
 const AV_REM = "artbetter_av_removidas";

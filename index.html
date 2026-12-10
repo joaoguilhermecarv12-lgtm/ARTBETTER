@@ -23,7 +23,20 @@
     </nav>
     <div class="nav-right">
       <span class="api" id="api-status"><i></i><em>Verificando…</em></span>
-      <input id="busca" class="search" type="search" placeholder="Buscar animes e desenhos" autocomplete="off">
+      <div class="search-wrap" id="searchWrap">
+        <input
+          type="search"
+          id="searchInput"
+          class="search"
+          placeholder="Buscar anime ou desenho..."
+          aria-label="Buscar obra"
+          aria-controls="searchDropdown"
+          aria-expanded="false"
+          autocomplete="off"
+        />
+        <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="Limpar busca">✕</button>
+        <div class="search-dropdown hidden" id="searchDropdown" role="listbox" aria-label="Sugestões de busca"></div>
+      </div>
       <div class="avatar">AB</div>
     </div>
   </header>
