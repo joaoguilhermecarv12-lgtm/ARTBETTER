@@ -300,7 +300,9 @@ def enviar_email_otp(destinatario: str, nome: str, codigo: str) -> tuple[bool, s
         except Exception:
             return False, "Não foi possível enviar o e-mail pelo servidor SMTP."
 
-    if os.environ.get("ALLOW_DEV_OTP") == "1":
+    # Fallback automático: se nenhum provedor de e-mail (Brevo/Resend/SMTP) foi configurado
+    # no Render, exibe o código de 6 dígitos na tela para não bloquear o cadastro.
+    if os.environ.get("ALLOW_DEV_OTP", "1").strip() != "0":
         return True, codigo
 
     return False, (
