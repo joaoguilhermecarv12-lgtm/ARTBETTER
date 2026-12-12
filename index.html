@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARTBETTER · Animes e Desenhos em HD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+</head>
+<body>
+  <!-- AMBIENT LIQUID AURORA (LEVE & GPU) -->
+  <div class="ambient-aurora" aria-hidden="true">
+    <span class="aurora-orb orb-1"></span>
+    <span class="aurora-orb orb-2"></span>
+  </div>
+
+  <!-- NAVBAR LIQUID GLASS -->
+  <header class="glass-navbar">
+    <div class="nav-left">
+      <a href="index.html" class="brand-logo" id="brandHome">
+        <span class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img">
+            <path class="mascot-hair" d="M8 20 12 8l8 6 4-9 5 9 9-5-2 13c4 4 5 9 3 14H9c-3-5-2-12 2-16Z" />
+            <path class="mascot-face" d="M14 22c0-6 4-10 10-10s10 4 10 10v7c0 6-4 10-10 10s-10-4-10-10Z" />
+            <path class="mascot-eye" d="M19 25h.1M29 25h.1" />
+            <path class="mascot-smile" d="M21 31c2 2 4 2 6 0" />
+            <path class="mascot-spark" d="m37 10 1.4 2.6L41 14l-2.6 1.4L37 18l-1.4-2.6L33 14l2.6-1.4Z" />
+          </svg>
+        </span>
+        <span class="brand-text"><span>ART</span><strong>BETTER</strong></span>
+      </a>
+      <nav class="nav-links" aria-label="Navegação principal">
+        <button type="button" class="nav-link lg-surface active" data-filter="inicio">Início</button>
+        <button type="button" class="nav-link lg-surface" data-filter="anime">Animes</button>
+        <button type="button" class="nav-link lg-surface" data-filter="desenho">Desenhos</button>
+        <button type="button" class="nav-link lg-surface" data-filter="lista">Minha Lista</button>
+      </nav>
+    </div>
+
+    <div class="search-area">
+      <div class="search-box lg-surface">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="searchInput" placeholder="Buscar anime, desenho ou filme..." aria-label="Buscar títulos" aria-controls="searchDropdown" aria-expanded="false" autocomplete="off" />
+      </div>
+      <div id="searchDropdown" class="search-dropdown hidden" role="listbox" aria-label="Sugestões de títulos"></div>
+    </div>
+
+    <div class="nav-right">
+      <button type="button" id="themeToggleBtn" class="icon-glass-btn lg-surface" aria-label="Alternar tema" title="Modo Claro / Escuro">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+
+      <div id="userArea" class="user-area">
+        <a href="login.html" class="login-pill-btn lg-surface">Entrar</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- HERO FEATURED -->
+  <section id="heroSection" class="hero-banner">
+    <div class="hero-backdrop" id="heroBackdrop"></div>
+    <div class="hero-gradient"></div>
+    <div class="hero-content">
+      <span class="hero-badge lg-surface" id="heroBadge">DESTAQUE DA SEMANA</span>
+      <h1 id="heroTitle">Carregando catálogo...</h1>
+      <div class="hero-meta" id="heroMeta"></div>
+      <p id="heroOverview">Preparando os melhores animes e animações em alta definição.</p>
+
+      <!-- 3 BOTÕES LIQUID GLASS: ASSISTIR · SALVAR · OPÇÕES -->
+      <div class="hero-actions">
+        <button type="button" id="heroWatchBtn" class="btn-primary-glass lg-surface">
+          <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          <span>Assistir agora</span>
+        </button>
+
+        <button type="button" id="heroListBtn" class="btn-secondary-glass lg-surface">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+          </svg>
+          <span id="heroListBtnText">+ Minha Lista</span>
+        </button>
+
+        <div class="options-dropdown-wrap">
+          <button type="button" id="heroOptionsBtn" class="btn-icon-glass lg-surface" aria-label="Mais opções" title="Opções do título">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="5" cy="12" r="2"></circle>
+              <circle cx="12" cy="12" r="2"></circle>
+              <circle cx="19" cy="12" r="2"></circle>
+            </svg>
+          </button>
+          <div id="heroOptionsMenu" class="lg-context-menu hidden" role="menu">
+            <button type="button" class="lg-menu-item" data-hero-action="details">
+              <span>ℹ</span> Ver detalhes e episódios
+            </button>
+            <button type="button" class="lg-menu-item" data-hero-action="watched">
+              <span>✓</span> Marcar como assistido
+            </button>
+            <button type="button" class="lg-menu-item" data-hero-action="surprise">
+              <span>🎲</span> Sortear outro título
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="main-content">
+    <!-- Resultados de Busca / Filtro -->
+    <section id="filteredSection" class="catalog-section hidden">
+      <div class="section-header">
+        <h2 id="filteredTitle">Resultados</h2>
+        <button type="button" id="clearFilterBtn" class="subtle-btn lg-surface">Voltar ao início</button>
+      </div>
+      <div id="filteredGrid" class="cards-grid"></div>
+    </section>
+
+    <!-- Seções da Home com Setas Liquid Glass (Esquerda aparece só após ir para a direita) -->
+    <div id="homeSections">
+      <section id="continueSection" class="catalog-section hidden">
+        <div class="section-header">
+          <h2>Continuar Assistindo</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="continueRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div id="continueRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="continueRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Em Alta na Semana</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="trendingRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div id="trendingRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="trendingRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Animes Populares</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="animesRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div id="animesRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="animesRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Desenhos &amp; Animações</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="desenhosRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+          </button>
+          <div id="desenhosRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="desenhosRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Animações Mais Bem Avaliadas</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="acclaimedRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div id="acclaimedRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="acclaimedRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Universos de Animação</h2>
+        </div>
+        <div class="row-carousel-wrap">
+          <button type="button" class="row-arrow left lg-surface" data-target="franchisesRow" aria-label="Voltar para a esquerda">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          </button>
+          <div id="franchisesRow" class="cards-row"></div>
+          <button type="button" class="row-arrow right lg-surface" data-target="franchisesRow" aria-label="Avançar para a direita">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- BOTÃO FLUTUANTE LIQUID GLASS: SURPREENDA-ME -->
+  <button type="button" id="surpriseMeBtn" class="surprise-fab lg-surface" title="Sortear um anime ou desenho que você ainda não viu">
+    <svg class="surprise-dice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+      <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"></circle>
+      <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"></circle>
+      <circle cx="12" cy="12" r="1.2" fill="currentColor"></circle>
+      <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"></circle>
+      <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"></circle>
+    </svg>
+    <span id="surpriseMeText">Surpreenda-me</span>
+  </button>
+
+  <!-- MODAL DE DETALHES & EPISÓDIOS -->
+  <div id="detailsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-glass-panel details-panel">
+      <button type="button" id="closeDetailsBtn" class="modal-close-btn lg-surface" aria-label="Fechar detalhes">&times;</button>
+
+      <div class="details-hero">
+        <img id="modalBackdrop" src="" alt="" class="details-backdrop-img" />
+        <div class="details-hero-overlay"></div>
+        <div class="details-header-info">
+          <img id="modalPoster" src="" alt="" class="details-poster-img" />
+          <div class="details-meta-col">
+            <div id="surpriseBadge" class="surprise-pill hidden">🎲 Sugestão Surpreenda-me</div>
+            <div class="details-tags" id="modalTags"></div>
+            <h2 id="modalTitle">Título</h2>
+            <p id="modalSynopsis" class="details-synopsis"></p>
+
+            <!-- 3 BOTÕES LIQUID GLASS NO MODAL: REPRODUZIR · SALVAR · OPÇÕES -->
+            <div class="details-action-bar">
+              <button type="button" id="modalPlayBtn" class="btn-primary-glass lg-surface">
+                <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                <span>Reproduzir</span>
+              </button>
+
+              <button type="button" id="modalFavBtn" class="btn-secondary-glass lg-surface">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span id="modalFavBtnText">+ Minha Lista</span>
+              </button>
+
+              <div class="options-dropdown-wrap">
+                <button type="button" id="modalOptionsBtn" class="btn-icon-glass lg-surface" aria-label="Mais opções" title="Mais opções">
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="2"></circle>
+                    <circle cx="12" cy="12" r="2"></circle>
+                    <circle cx="19" cy="12" r="2"></circle>
+                  </svg>
+                </button>
+                <div id="modalOptionsMenu" class="lg-context-menu hidden" role="menu">
+                  <button type="button" class="lg-menu-item" data-modal-action="watched">
+                    <span>✓</span> Marcar como assistido
+                  </button>
+                  <button type="button" class="lg-menu-item" data-modal-action="restart">
+                    <span>↺</span> Reiniciar do Ep. 01
+                  </button>
+                  <button type="button" class="lg-menu-item" data-modal-action="surprise">
+                    <span>🎲</span> Sortear outro (Surpreenda-me)
+                  </button>
+                  <button type="button" class="lg-menu-item" data-modal-action="copy">
+                    <span>🔗</span> Copiar nome do título
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Seletor de Temporada e Episódios (Scroll isolado no PC) -->
+      <div id="episodesContainer" class="episodes-box hidden">
+        <div class="episodes-toolbar">
+          <h3>Episódios</h3>
+          <select id="seasonSelect" class="glass-select" aria-label="Selecionar temporada"></select>
+        </div>
+        <div id="episodesGrid" class="episodes-grid"></div>
+      </div>
+
+      <!-- Avaliações -->
+      <div class="reviews-box">
+        <h3>Avaliações</h3>
+        <form id="reviewForm" class="review-form">
+          <select id="reviewRating" class="glass-select" aria-label="Nota de 1 a 5">
+            <option value="5">★★★★★ (5)</option>
+            <option value="4">★★★★☆ (4)</option>
+            <option value="3">★★★☆☆ (3)</option>
+            <option value="2">★★☆☆☆ (2)</option>
+            <option value="1">★☆☆☆☆ (1)</option>
+          </select>
+          <input type="text" id="reviewText" placeholder="Escreva um comentário curto sobre o título..." maxlength="300" />
+          <button type="submit" class="btn-primary-glass small lg-surface">Enviar</button>
+        </form>
+        <div id="reviewsList" class="reviews-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL DO PLAYER DE VÍDEO (3 PLAYERS EM HTTPS SEM SANDBOX) -->
+  <div id="playerModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="playerNowTitle">
+    <div class="modal-glass-panel player-panel">
+      <div class="player-top-bar">
+        <div>
+          <span class="player-eyebrow" id="playerEpisodeBadge">T1 : E01</span>
+          <h3 id="playerNowTitle">Reproduzindo</h3>
+        </div>
+        <div class="player-top-controls">
+          <button type="button" id="nextEpisodeBtn" class="glass-pill-small lg-surface hidden">Próximo ep. &rsaquo;</button>
+          <button type="button" id="closePlayerBtn" class="modal-close-btn static lg-surface" aria-label="Fechar player">&times;</button>
+        </div>
+      </div>
+
+      <!-- Área de reprodução com indicador de carregamento fluido -->
+      <div class="video-stage">
+        <div id="playerLoader" class="player-loader">
+          <div class="loader-ring"></div>
+          <span id="playerLoaderText">Conectando ao servidor PT-BR...</span>
+        </div>
+        <iframe
+          id="playerIframe"
+          src="about:blank"
+          referrerpolicy="origin"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allowfullscreen
+          loading="eager"
+        ></iframe>
+        <video id="playerVideo" class="hidden" controls playsinline></video>
+      </div>
+
+      <!-- Barra de seleção dos 3 Players -->
+      <div class="player-controls-panel">
+        <p class="player-hint">
+          Se um servidor bloquear ou demorar na sua operadora, clique em <strong>Próximo servidor</strong> ou alterne entre os 3 players abaixo.
+        </p>
+
+        <div class="player-tabs-row">
+          <div class="player-group-tabs" role="tablist" aria-label="Escolher player">
+            <button type="button" class="player-tab-btn lg-surface active" data-player="1">Player 1 · PT-BR (<span id="countP1">5</span>)</button>
+            <button type="button" class="player-tab-btn lg-surface" data-player="2">Player 2 · Legendado (<span id="countP2">3</span>)</button>
+            <button type="button" class="player-tab-btn lg-surface" data-player="3">Player 3 · Alternativo (<span id="countP3">4</span>)</button>
+          </div>
+          <div class="player-right-actions">
+            <a id="openExternalBtn" href="#" target="_blank" rel="noopener noreferrer" class="next-server-btn lg-surface">Abrir fora &#8599;</a>
+            <button type="button" id="nextServerBtn" class="next-server-btn lg-surface">Próximo servidor &#9656;</button>
+          </div>
+        </div>
+
+        <div id="serversList" class="servers-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="profileModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <section class="modal-glass-panel profile-panel">
+      <button type="button" id="closeProfileBtn" class="modal-close-btn lg-surface" aria-label="Fechar perfil">&times;</button>
+      <div class="profile-heading">
+        <span class="profile-kicker">SUA CONTA</span>
+        <h2 id="profileTitle">Personalizar perfil</h2>
+        <p>Atualize seu nome e sua foto. As alterações são sincronizadas na sua conta.</p>
+      </div>
+      <form id="profileForm" class="profile-form">
+        <div class="profile-avatar-editor">
+          <div class="profile-avatar-frame">
+            <img id="profileAvatarPreview" alt="Prévia da foto de perfil" hidden />
+            <span id="profileAvatarInitials" aria-hidden="true">AB</span>
+          </div>
+          <div class="profile-avatar-actions">
+            <label class="subtle-btn lg-surface profile-upload-label" for="profileAvatarInput">Alterar foto</label>
+            <input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp" hidden />
+            <button type="button" id="removeProfileAvatarBtn" class="subtle-btn lg-surface">Remover foto</button>
+            <small>PNG, JPG ou WebP. A imagem será reduzida antes do envio.</small>
+          </div>
+        </div>
+        <label class="profile-field" for="profileName">
+          <span>Nome de exibição</span>
+          <input type="text" id="profileName" name="nome" maxlength="60" minlength="2" autocomplete="name" required />
+        </label>
+        <div class="profile-field">
+          <span>E-mail</span>
+          <input type="text" id="profileEmail" readonly aria-readonly="true" />
+        </div>
+        <div class="profile-field">
+          <span>Telefone</span>
+          <input type="text" id="profilePhone" readonly aria-readonly="true" />
+        </div>
+        <p id="profileFeedback" class="profile-feedback" role="status" aria-live="polite"></p>
+        <button type="submit" id="profileSaveBtn" class="btn-primary-glass lg-surface">Salvar alterações</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- TOAST LIQUID GLASS -->
+  <div id="lgToastContainer" class="lg-toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
