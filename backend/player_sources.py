@@ -61,7 +61,6 @@ except ImportError:  # pragma: no cover
 
 def _clean_addon_url(raw_val: str | None, fallback: str) -> str:
     val = (raw_val or "").strip()
-    # Guard against accidentally pasted markdown link syntax like [url](url
     if "](" in val:
         val = val.split("](", 1)[-1].rstrip(")").strip()
     if not val:
@@ -105,25 +104,50 @@ def addon_health_status() -> dict:
         }
 
 
-def _imdb(media_id: str, tipo: str) -> str:
-    if isinstance(media_id, str) and media_id.startswith("tt"):
-        return media_id
-    token = os.getenv("TMDB_READ_TOKEN", "").strip()
-    chave = os.getenv("TMDB_KEY", "").strip()
-    if not token and not chave:
+def resolver_imdb_id(media_id: str, tipo: str) -> str:
+    s_id = str(media_id or "").strip()
+    if s_id.startswith("tt"):
+        return s_id
+    token = (os.getenv("TMDB_READ_TOKEN") or "").strip()
+    chave = (os.getenv("TMDB_KEY") or os.getenv("TMDB_API_KEY") or "").strip()
+    if not s_id or (not token and not chave):
         return ""
+    endpoint = "movie" if tipo == "movie" else "tv"
+    headers = {"Authorization": f"Bearer {token}"} if token else {"Accept": "application/json"}
+    params = {} if token else {"api_key": chave}
+
+    # 1. Tenta /external_ids
     try:
-        endpoint = "movie" if tipo == "movie" else "tv"
         r = requests.get(
-            f"{TMDB}/{endpoint}/{quote(str(media_id), safe='')}/external_ids",
-            params={} if token else {"api_key": chave},
-            headers={"Authorization": f"Bearer {token}"} if token else {},
+            f"{TMDB}/{endpoint}/{quote(s_id, safe='')}/external_ids",
+            params=params,
+            headers=headers,
             timeout=10,
         )
-        r.raise_for_status()
-        return (r.json() or {}).get("imdb_id") or ""
+        if r.ok:
+            imdb = ((r.json() or {}).get("imdb_id") or "").strip()
+            if imdb.startswith("tt"):
+                return imdb
     except (requests.RequestException, ValueError):
-        return ""
+        pass
+
+    # 2. Fallback para detalhes do título (alguns filmes devolvem imdb_id direto)
+    try:
+        r2 = requests.get(
+            f"{TMDB}/{endpoint}/{quote(s_id, safe='')}",
+            params=params,
+            headers=headers,
+            timeout=10,
+        )
+        if r2.ok:
+            data2 = r2.json() or {}
+            imdb2 = (data2.get("imdb_id") or (data2.get("external_ids") or {}).get("imdb_id") or "").strip()
+            if imdb2.startswith("tt"):
+                return imdb2
+    except (requests.RequestException, ValueError):
+        pass
+
+    return ""
 
 
 def _classificar_idioma(texto: str, player_num: int, padrao_idioma: str) -> str:
@@ -133,7 +157,6 @@ def _classificar_idioma(texto: str, player_num: int, padrao_idioma: str) -> str:
         if DUB_RE.search(texto) and not SUB_RE.search(texto):
             return "Legendado"
         return padrao_idioma
-    # Players 2 e 3: foco em PT-BR Dublado
     if DUB_RE.search(texto):
         return "PT-BR"
     return padrao_idioma
@@ -185,40 +208,59 @@ def _normalizar_para_player(stream: dict, addon_base: str, cfg: dict) -> dict | 
     return item
 
 
-def _buscar_streams_addon(addon_base: str, caminho: str) -> list[dict]:
+def _buscar_streams_addon(addon_base: str, caminhos: list[str]) -> list[dict]:
     if not addon_base or not HTTP_RE.match(addon_base):
         return []
-    try:
-        r = requests.get(
-            addon_base + caminho,
-            headers={"User-Agent": UA, "Accept": "application/json"},
-            timeout=12,
-        )
-        r.raise_for_status()
-        raw_streams = (r.json() or {}).get("streams") or []
-        return raw_streams if isinstance(raw_streams, list) else []
-    except (requests.RequestException, ValueError, AttributeError):
-        return []
+    for caminho in caminhos:
+        try:
+            r = requests.get(
+                addon_base + caminho,
+                headers={"User-Agent": UA, "Accept": "application/json"},
+                timeout=12,
+            )
+            if not r.ok:
+                continue
+            raw_streams = (r.json() or {}).get("streams") or []
+            if isinstance(raw_streams, list) and len(raw_streams) > 0:
+                return raw_streams
+        except (requests.RequestException, ValueError, AttributeError):
+            continue
+    return []
 
 
-def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> list[dict]:
-    """Retorna streams organizados para os 3 players:
+def streams_para_episodio_com_diagnostico(media_id, tipo, temporada, episodio, imdb_id="") -> tuple[list[dict], dict]:
+    """Retorna streams organizados para os 3 players e um dicionário de diagnóstico:
     - Player 1: Legendado
     - Player 2: PT-BR Dublado
     - Player 3: PT-BR Dublado
     """
-    tipo = "movie" if tipo == "movie" else "tv"
-    imdb = (imdb_id or "").strip() or _imdb(str(media_id), tipo)
-    if not imdb:
-        return []
-
-    if tipo == "movie":
-        caminho = f"/stream/movie/{quote(imdb, safe=':')}.json"
-    else:
-        video_id = f"{imdb}:{int(temporada)}:{int(episodio)}"
-        caminho = f"/stream/series/{quote(video_id, safe=':')}.json"
+    tipo_norm = "movie" if tipo == "movie" else "tv"
+    imdb = (imdb_id or "").strip()
+    if not imdb.startswith("tt"):
+        imdb = resolver_imdb_id(str(media_id), tipo_norm)
 
     bases = player_addon_bases()
+    diag = {
+        "media_id": str(media_id),
+        "tipo": tipo_norm,
+        "imdb_id": imdb or None,
+        "addons": bases,
+        "contagens_brutas": {},
+    }
+
+    if not imdb:
+        return [], diag
+
+    if tipo_norm == "movie":
+        caminhos = [f"/stream/movie/{quote(imdb, safe=':')}.json"]
+    else:
+        t_num = int(temporada)
+        e_num = int(episodio)
+        caminhos = [
+            f"/stream/series/{quote(f'{imdb}:{t_num}:{e_num}', safe=':')}.json",
+            f"/stream/series/{quote(f'{imdb}:{t_num:02d}:{e_num:02d}', safe=':')}.json",
+        ]
+
     cache_addon: dict[str, list[dict]] = {}
     saida: list[dict] = []
 
@@ -226,9 +268,11 @@ def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> li
         p_num = int(cfg["player"])
         base = bases[p_num]
         if base not in cache_addon:
-            cache_addon[base] = _buscar_streams_addon(base, caminho)
+            cache_addon[base] = _buscar_streams_addon(base, caminhos)
 
         raw_streams = cache_addon[base]
+        diag["contagens_brutas"][f"player_{p_num}"] = len(raw_streams)
+
         vistos_no_player: set[str] = set()
         itens_player: list[dict] = []
 
@@ -240,7 +284,6 @@ def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> li
             itens_player.append(item)
 
         if p_num == 1:
-            # Prioriza itens legendados no Player 1, mas mantém streams do addon caso nenhum explicite "legendado"
             itens_player.sort(
                 key=lambda s: (
                     0 if ("legend" in (s["titulo"] + " " + s["descricao"]).lower() or s["idioma"] == "Legendado") else 1,
@@ -248,7 +291,6 @@ def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> li
                 )
             )
         else:
-            # Players 2 e 3: prioriza PT-BR Dublado no topo
             itens_player.sort(
                 key=lambda s: (
                     0 if (s["idioma"] == "PT-BR" or DUB_RE.search(s["titulo"] + " " + s["descricao"])) else 1,
@@ -258,4 +300,9 @@ def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> li
 
         saida.extend(itens_player)
 
-    return saida
+    return saida, diag
+
+
+def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id="") -> list[dict]:
+    streams, _ = streams_para_episodio_com_diagnostico(media_id, tipo, temporada, episodio, imdb_id=imdb_id)
+    return streams

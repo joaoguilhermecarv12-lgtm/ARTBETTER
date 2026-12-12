@@ -1298,10 +1298,12 @@
         ]);
       }
 
+      let diagInfo = null;
       if (res && res.ok) {
         apiRespondeu = true;
         const data = await res.json();
         streams = Array.isArray(data.streams) ? data.streams : [];
+        diagInfo = data.diagnostics || null;
       }
     } catch (_) {}
 
@@ -1319,9 +1321,12 @@
     const primeiro = [1, 2, 3].find((g) => playerStreamsByGroup[g].length);
     if (!primeiro) {
       renderPlayerServersUI();
+      const motivoSemImdb = diagInfo && !diagInfo.imdb_id
+        ? " (IMDb ID não localizado no TMDB; verifique TMDB_READ_TOKEN/TMDB_KEY no Render)"
+        : "";
       showPlayerMessage(
         apiRespondeu
-          ? "Nenhum servidor retornado pelos addons configurados no Render para este título."
+          ? `Nenhum servidor retornado pelos addons no Render para este título${motivoSemImdb}.`
           : "O backend no Render demorou a responder (instância gratuita pode estar a acordar). Aguarde alguns segundos e abra novamente ou verifique PLAYER1/2/3_ADDON_URL.",
         true
       );

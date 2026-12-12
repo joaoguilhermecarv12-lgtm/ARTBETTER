@@ -1,8 +1,9 @@
-# ARTBETTER · 3 Players com Tolerância ao Spin-Up do Render
+# ARTBETTER · 3 Players com Diagnóstico e Fallback de IMDb (v4)
 
 ## Raiz (Deploy na Vercel)
-- `app.js`: timeout alargado (`55000ms` + segunda tentativa de `45000ms`) na consulta a `/api/assistir` para suportar o arranque da instância gratuita do Render sem cortar prematuramente, mantendo os 3 players (`Player 1 · Legendado`, `Player 2 · PT-BR Dublado` e `Player 3 · PT-BR Dublado`) e sem fallbacks antigos
+- `app.js`: timeout alargado com retry automático e mensagem diagnóstica quando não há streams ou quando falta IMDb ID no TMDB
 - `index.html`, `login.html`, `login.js`, `style.css`, `login.css`, `vercel.json`
 
 ## Pasta `backend/` (Deploy no Render)
-- `app.py`, `player_sources.py`, `playback.py`, `email_verification.py`, `requirements.txt`, `Procfile`, `.env.example`
+- `player_sources.py`: resolve `imdb_id` via `/external_ids` e fallback para detalhes TMDB, consulta addons configurados (`PLAYER1_ADDON_URL`, `PLAYER2_ADDON_URL`, `PLAYER3_ADDON_URL`) com suporte a temporadas/episódios (`S:E` e `0S:0E`) e retorna diagnóstico
+- `app.py`, `playback.py`, `email_verification.py`, `requirements.txt`, `Procfile`, `.env.example`

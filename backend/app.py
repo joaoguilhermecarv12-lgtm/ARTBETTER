@@ -882,7 +882,7 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         except Exception:
             pass
 
-    streams = streams_para_episodio(
+    streams, diag = streams_para_episodio_com_diagnostico(
         media_id=tmdb_id,
         tipo=media_type,
         temporada=temporada,
@@ -909,6 +909,7 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
             "2": "PT-BR Dublado",
             "3": "PT-BR Dublado",
         },
+        "diagnostics": diag,
         "addon_health": health,
     }), 200
 
