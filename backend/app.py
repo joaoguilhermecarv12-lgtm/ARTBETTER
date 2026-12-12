@@ -26,14 +26,12 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from email_verification import auth_verificacao_bp, init_verificacao_db
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 768 * 1024
 CORS(app, resources={r"/*": {"origins": "*"}})
 
 SECRET_KEY = os.environ.get("SECRET_KEY", "artbetter-secret-key-troque-no-render")
 TMDB_API_KEY = os.environ.get("TMDB_KEY", "").strip()
-TMDB_READ_TOKEN = os.environ.get(
-    "TMDB_READ_TOKEN",
-    "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIwNmE0MWI4ZWRmY2NiNmU4MjVjOWYxZTUxZTI2ZjU5YSIsIm5iZiI6MTc5NjY5NzM0My44LCJzdWIiOiI2YjE3NmNmZjUwODcxNTY5NWMzYmYwODYiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.FdEoLMxRu8tnAt_0iBv3Leh1H6aqdngsXVB-p1DKR6o",
-).strip()
+TMDB_READ_TOKEN = os.environ.get("TMDB_READ_TOKEN", "").strip()
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMG_W500 = "https://image.tmdb.org/t/p/w500"
 TMDB_IMG_ORIGINAL = "https://image.tmdb.org/t/p/original"
@@ -389,9 +387,94 @@ def login_google():
 
 
 # ---------------------------------------------------------------------------
+@app.route("/api/auth/perfil", methods=["GET", "PATCH"])
+def perfil_usuario():
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+    session = ler_token(token)
+    if not session or session.get("id") is None:
+        return jsonify({"erro": "Sua sessão expirou. Entre novamente."}), 401
+
+    kind, conn = get_db()
+    ph = "%s" if kind == "postgres" else "?"
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            f"SELECT id, nome, email, telefone, avatar FROM usuarios WHERE id = {ph}",
+            (session["id"],),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"erro": "Conta não encontrada."}), 404
+
+        if isinstance(row, sqlite3.Row):
+            usuario = {
+                "id": row["id"],
+                "nome": row["nome"],
+                "email": row["email"],
+                "telefone": row["telefone"],
+                "avatar": row["avatar"],
+            }
+        else:
+            usuario = dict(zip(("id", "nome", "email", "telefone", "avatar"), row))
+
+        if request.method == "PATCH":
+            data = request.get_json(silent=True) or {}
+            nome = str(data.get("nome") or "").strip()
+            if len(nome) < 2 or len(nome) > 60:
+                return jsonify({"erro": "O nome precisa ter entre 2 e 60 caracteres."}), 400
+
+            updates = ["nome = " + ph]
+            values = [nome]
+            if "avatar" in data:
+                avatar = data.get("avatar")
+                if avatar is not None:
+                    match = re.fullmatch(
+                        r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})",
+                        str(avatar),
+                    )
+                    if not match or len(str(avatar)) > 450000:
+                        return jsonify({"erro": "A foto precisa ser PNG, JPG ou WebP com até 300 KB após a redução."}), 400
+                    try:
+                        image_data = base64.b64decode(match.group(2), validate=True)
+                    except (ValueError, base64.binascii.Error):
+                        return jsonify({"erro": "O arquivo de imagem está inválido."}), 400
+                    mime = match.group(1)
+                    valid_signature = (
+                        (mime == "png" and image_data.startswith(b"\x89PNG\r\n\x1a\n"))
+                        or (mime == "jpeg" and image_data.startswith(b"\xff\xd8\xff"))
+                        or (mime == "webp" and image_data.startswith(b"RIFF") and image_data[8:12] == b"WEBP")
+                    )
+                    if len(image_data) > 300 * 1024 or not valid_signature:
+                        return jsonify({"erro": "A imagem não passou na validação de formato ou tamanho."}), 400
+                updates.append("avatar = " + ph)
+                values.append(avatar)
+
+            values.append(session["id"])
+            cur.execute(
+                f"UPDATE usuarios SET {', '.join(updates)} WHERE id = {ph}",
+                tuple(values),
+            )
+            conn.commit()
+            cur.execute(
+                f"SELECT id, nome, email, telefone, avatar FROM usuarios WHERE id = {ph}",
+                (session["id"],),
+            )
+            row = cur.fetchone()
+            if isinstance(row, sqlite3.Row):
+                usuario = dict(row)
+            else:
+                usuario = dict(zip(("id", "nome", "email", "telefone", "avatar"), row))
+        return jsonify({"usuario": usuario}), 200
+    finally:
+        conn.close()
+
+
 # TMDB Helpers & Catálogo
 # ---------------------------------------------------------------------------
 def tmdb_get(path: str, params: dict | None = None) -> dict:
+    if not TMDB_READ_TOKEN and not TMDB_API_KEY:
+        raise RuntimeError("Configure TMDB_READ_TOKEN ou TMDB_KEY nas variáveis de ambiente do backend.")
     query = {"language": "pt-BR", **(params or {})}
     if not TMDB_READ_TOKEN and TMDB_API_KEY:
         query["api_key"] = TMDB_API_KEY

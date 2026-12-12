@@ -103,15 +103,58 @@ body {
 }
 
 .brand-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #8b5cf6, #4f46e5);
-  color: #fff;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  flex: none;
+  border: 1px solid rgba(221, 214, 254, 0.38);
+  border-radius: 14px;
+  background: radial-gradient(circle at 28% 18%, rgba(255, 255, 255, 0.4), transparent 32%), linear-gradient(145deg, #8b5cf6, #4338a8 75%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.85rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 7px 20px rgba(139, 92, 246, 0.32);
+}
+
+.brand-badge svg {
+  width: 37px;
+  height: 37px;
+}
+
+.mascot-hair {
+  fill: #e9ddff;
+  stroke: #21183f;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+
+.mascot-face {
+  fill: #ffd9c6;
+  stroke: #2c2145;
+  stroke-width: 1.15;
+}
+
+.mascot-eye,
+.mascot-smile {
+  fill: none;
+  stroke: #2b2142;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.mascot-spark {
+  fill: #f5e7a2;
+  stroke: #fff4c6;
+  stroke-width: 0.5;
+}
+
+.brand-name {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.brand-name strong {
+  color: #a78bfa;
   font-weight: 800;
 }
 

@@ -8,11 +8,6 @@
       : null,
   ].filter(Boolean);
 
-  const TMDB_READ_TOKEN =
-    "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIwNmE0MWI4ZWRmY2NiNmU4MjVjOWYxZTUxZTI2ZjU5YSIsIm5iZiI6MTc5NjY5NzM0My44LCJzdWIiOiI2YjE3NmNmZjUwODcxNTY5NWMzYmYwODYiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.FdEoLMxRu8tnAt_0iBv3Leh1H6aqdngsXVB-p1DKR6o";
-  const TMDB_IMG_W500 = "https://image.tmdb.org/t/p/w500";
-  const TMDB_IMG_ORIG = "https://image.tmdb.org/t/p/original";
-
   let activeApiBase = CANDIDATE_APIS[0];
   let hlsInstance = null;
 
@@ -91,18 +86,20 @@
 
   async function resolveApiBase() {
     for (const base of CANDIDATE_APIS) {
+      const clean = base.replace(/\/$/, "");
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
       try {
-        const clean = base.replace(/\/$/, "");
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 5000);
         const res = await fetch(`${clean}/ping`, { signal: ctrl.signal });
-        clearTimeout(t);
         if (res.ok) {
           activeApiBase = clean;
           localStorage.setItem("artbetter_api_url", clean);
           return clean;
         }
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        clearTimeout(timer);
+      }
     }
     return activeApiBase;
   }
@@ -110,7 +107,7 @@
   async function apiFetch(path, options = {}) {
     const clean = activeApiBase.replace(/\/$/, "");
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 9000);
+    const timer = setTimeout(() => ctrl.abort(), 30000);
     try {
       const res = await fetch(`${clean}${path}`, { ...options, signal: ctrl.signal });
       clearTimeout(timer);
@@ -119,38 +116,6 @@
       clearTimeout(timer);
       throw err;
     }
-  }
-
-  async function tmdbDirect(path, params = {}) {
-    const url = new URL(`https://api.themoviedb.org/3${path}`);
-    url.searchParams.set("language", "pt-BR");
-    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, String(v)));
-    const res = await fetch(url.toString(), {
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${TMDB_READ_TOKEN}`,
-      },
-    });
-    return res.json();
-  }
-
-  function mapTmdbItem(item, forcedCat = null) {
-    const mediaType = item.media_type || (item.title && !item.name ? "movie" : "tv");
-    const titulo = item.title || item.name || item.original_title || item.original_name || "Sem título";
-    const dateStr = item.release_date || item.first_air_date || "";
-    return {
-      tmdb_id: String(item.id),
-      id: String(item.id),
-      media_type: mediaType,
-      titulo,
-      sinopse: item.overview || "Sinopse indisponível em português.",
-      nota: Math.round((Number(item.vote_average) || 0) * 10) / 10,
-      ano: dateStr.slice(0, 4),
-      capa: item.poster_path ? `${TMDB_IMG_W500}${item.poster_path}` : "",
-      banner: item.backdrop_path ? `${TMDB_IMG_ORIG}${item.backdrop_path}` : "",
-      categoria: forcedCat || (item.original_language === "ja" ? "Anime" : "Desenho"),
-      formato: mediaType === "movie" ? "Filme" : "Série",
-    };
   }
 
   // Tema claro / escuro
@@ -163,26 +128,207 @@
   });
 
   // Usuário logado
+  function setAvatarContent(target, usuario) {
+    if (!target) return;
+    const nome = String(usuario?.nome || usuario?.email || usuario?.telefone || "AB");
+    const initials = nome.split(/[\s@]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AB";
+    target.replaceChildren();
+    if (usuario?.avatar) {
+      const image = document.createElement("img");
+      image.src = usuario.avatar;
+      image.alt = "";
+      image.addEventListener("error", () => {
+        target.replaceChildren(document.createTextNode(initials));
+      }, { once: true });
+      target.appendChild(image);
+      return;
+    }
+    target.textContent = initials;
+  }
+
   function renderUserHeader() {
     const userArea = document.getElementById("userArea");
     try {
       const raw = localStorage.getItem("artbetter_usuario");
       if (!raw) return;
       const u = JSON.parse(raw);
-      const initial = (u.nome || u.email || "U").charAt(0).toUpperCase();
-      userArea.innerHTML = `
-        <div class="user-chip">
-          <span class="user-avatar-dot">${initial}</span>
-          <span>${u.nome || "Conta"}</span>
-          <button type="button" id="logoutBtn" class="logout-mini-btn" title="Sair">Sair</button>
-        </div>
-      `;
-      document.getElementById("logoutBtn")?.addEventListener("click", () => {
+      const chip = document.createElement("div");
+      chip.className = "user-chip";
+      const profileButton = document.createElement("button");
+      profileButton.type = "button";
+      profileButton.id = "profileOpenBtn";
+      profileButton.className = "profile-open-btn";
+      profileButton.setAttribute("aria-label", "Abrir configurações do perfil");
+      const avatar = document.createElement("span");
+      avatar.className = "user-avatar-dot";
+      setAvatarContent(avatar, u);
+      const name = document.createElement("span");
+      name.className = "profile-open-name";
+      name.textContent = u.nome || "Conta";
+      profileButton.append(avatar, name);
+      profileButton.addEventListener("click", openProfileSettings);
+      const logoutButton = document.createElement("button");
+      logoutButton.type = "button";
+      logoutButton.id = "logoutBtn";
+      logoutButton.className = "logout-mini-btn";
+      logoutButton.title = "Sair";
+      logoutButton.textContent = "Sair";
+      logoutButton.addEventListener("click", () => {
         localStorage.removeItem("artbetter_token");
         localStorage.removeItem("artbetter_usuario");
         window.location.reload();
       });
+      chip.append(profileButton, logoutButton);
+      userArea.replaceChildren(chip);
     } catch (_) {}
+  }
+
+  let profileAvatarChanged = false;
+  let profileAvatarValue = null;
+
+  function setProfileFeedback(message = "", kind = "") {
+    const feedback = document.getElementById("profileFeedback");
+    feedback.textContent = message;
+    feedback.className = `profile-feedback${kind ? ` ${kind}` : ""}`;
+  }
+
+  function renderProfileAvatar(usuario) {
+    const image = document.getElementById("profileAvatarPreview");
+    const initials = document.getElementById("profileAvatarInitials");
+    if (usuario?.avatar) {
+      image.src = usuario.avatar;
+      image.hidden = false;
+      initials.hidden = true;
+    } else {
+      image.removeAttribute("src");
+      image.hidden = true;
+      initials.hidden = false;
+      initials.textContent = String(usuario?.nome || "AB").split(/[\s@]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "AB";
+    }
+  }
+
+  function fillProfileForm(usuario) {
+    document.getElementById("profileName").value = usuario?.nome || "";
+    document.getElementById("profileEmail").value = usuario?.email || "Não informado";
+    document.getElementById("profilePhone").value = usuario?.telefone || "Não informado";
+    renderProfileAvatar(usuario);
+  }
+
+  async function openProfileSettings() {
+    let usuario = null;
+    try {
+      usuario = JSON.parse(localStorage.getItem("artbetter_usuario") || "null");
+    } catch (_) {}
+    fillProfileForm(usuario);
+    profileAvatarChanged = false;
+    profileAvatarValue = null;
+    setProfileFeedback("");
+    const modal = document.getElementById("profileModal");
+    modal.classList.remove("hidden");
+    document.getElementById("profileName").focus();
+
+    try {
+      const response = await apiFetch("/api/auth/perfil", { headers: getAuthHeaders() });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data.usuario) {
+        localStorage.setItem("artbetter_usuario", JSON.stringify(data.usuario));
+        fillProfileForm(data.usuario);
+      }
+    } catch (_) {}
+  }
+
+  async function compactProfileImage(file) {
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+    if (!allowedTypes.includes(file.type)) throw new Error("Escolha uma imagem PNG, JPG ou WebP.");
+    if (file.size > 5 * 1024 * 1024) throw new Error("A imagem original deve ter no máximo 5 MB.");
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const image = new Image();
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("Não foi possível abrir essa imagem."));
+        image.src = objectUrl;
+      });
+      const scale = Math.min(1, 360 / Math.max(image.naturalWidth, image.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Não foi possível preparar a imagem.");
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      let dataUrl = canvas.toDataURL("image/webp", 0.8);
+      if (!dataUrl.startsWith("data:image/webp")) dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+      if (dataUrl.length > 450000) throw new Error("A imagem ficou grande demais após a redução. Escolha outra.");
+      return dataUrl;
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
+  function initProfileSettings() {
+    const modal = document.getElementById("profileModal");
+    const form = document.getElementById("profileForm");
+    const imageInput = document.getElementById("profileAvatarInput");
+    document.getElementById("closeProfileBtn").addEventListener("click", () => modal.classList.add("hidden"));
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) modal.classList.add("hidden");
+    });
+    imageInput.addEventListener("change", async () => {
+      const file = imageInput.files?.[0];
+      if (!file) return;
+      try {
+        profileAvatarValue = await compactProfileImage(file);
+        profileAvatarChanged = true;
+        renderProfileAvatar({ avatar: profileAvatarValue, nome: document.getElementById("profileName").value });
+        setProfileFeedback("Prévia atualizada. Salve para sincronizar sua foto.", "success");
+      } catch (error) {
+        setProfileFeedback(error.message || "Não foi possível usar essa imagem.", "error");
+      } finally {
+        imageInput.value = "";
+      }
+    });
+    document.getElementById("removeProfileAvatarBtn").addEventListener("click", () => {
+      profileAvatarValue = null;
+      profileAvatarChanged = true;
+      renderProfileAvatar({ nome: document.getElementById("profileName").value });
+      setProfileFeedback("A foto será removida quando você salvar.", "success");
+    });
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const nome = document.getElementById("profileName").value.trim();
+      if (nome.length < 2) {
+        setProfileFeedback("O nome precisa ter pelo menos 2 caracteres.", "error");
+        return;
+      }
+      const payload = { nome };
+      if (profileAvatarChanged) payload.avatar = profileAvatarValue;
+      const saveButton = document.getElementById("profileSaveBtn");
+      saveButton.disabled = true;
+      setProfileFeedback("Salvando perfil…");
+      try {
+        const response = await apiFetch("/api/auth/perfil", {
+          method: "PATCH",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(payload),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.erro || "Não foi possível salvar o perfil.");
+        localStorage.setItem("artbetter_usuario", JSON.stringify(data.usuario));
+        fillProfileForm(data.usuario);
+        profileAvatarChanged = false;
+        profileAvatarValue = null;
+        renderUserHeader();
+        setProfileFeedback("Perfil atualizado e sincronizado.", "success");
+        showToast("Perfil atualizado.");
+      } catch (error) {
+        setProfileFeedback(error.message || "Falha ao salvar. Verifique sua conexão.", "error");
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !modal.classList.contains("hidden")) modal.classList.add("hidden");
+    });
   }
 
   // Estado global
@@ -412,7 +558,17 @@
   }
 
   function setHero(item) {
-    if (!item) return;
+    if (!item) {
+      document.getElementById("heroTitle").textContent = "Catálogo indisponível";
+      document.getElementById("heroOverview").textContent = "Verifique a conexão e as credenciais TMDB configuradas no backend.";
+      document.getElementById("heroBadge").textContent = "AGUARDANDO CATÁLOGO";
+      document.getElementById("heroMeta").textContent = "";
+      document.getElementById("heroWatchBtn").disabled = true;
+      document.getElementById("heroListBtn").disabled = true;
+      return;
+    }
+    document.getElementById("heroWatchBtn").disabled = false;
+    document.getElementById("heroListBtn").disabled = false;
     currentFeatured = item;
     document.getElementById("heroTitle").textContent = item.titulo;
     document.getElementById("heroOverview").textContent = item.sinopse;
@@ -477,37 +633,46 @@
   // CATÁLOGO & PROGRESSO
   // ---------------------------------------------------------------------------
   async function fetchCatalog(params = {}) {
-    const qs = new URLSearchParams(params).toString();
-    try {
-      const res = await apiFetch(`/api/catalogo${qs ? `?${qs}` : ""}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length) return data;
-      }
-    } catch (_) {}
+    const pageCount = params.q ? 1 : 2;
+    const pages = [];
+    for (let page = 1; page <= pageCount; page += 1) {
+      const query = new URLSearchParams({ ...params, pagina: String(page) });
+      try {
+        const response = await apiFetch(`/api/catalogo?${query}`);
+        const data = await response.json().catch(() => []);
+        if (!response.ok) continue;
+        const items = Array.isArray(data)
+          ? data
+          : data?.results || data?.items || data?.animes || data?.desenhos || [];
+        if (Array.isArray(items)) pages.push(...items);
+      } catch (_) {}
+    }
 
-    if (params.q) {
-      const d = await tmdbDirect("/search/multi", { query: params.q, page: 1 });
-      return (d.results || [])
-        .filter((x) => (x.media_type === "tv" || x.media_type === "movie") && (x.genre_ids || []).includes(16))
-        .map((x) => mapTmdbItem(x));
-    }
-    if (params.curadoria === "semana") {
-      const d = await tmdbDirect("/trending/all/week", { page: 1 });
-      return (d.results || [])
-        .filter((x) => (x.media_type === "tv" || x.media_type === "movie") && (x.genre_ids || []).includes(16))
-        .map((x) => mapTmdbItem(x));
-    }
-    const langParams =
-      params.categoria === "anime"
-        ? { with_original_language: "ja" }
-        : params.categoria === "desenho"
-        ? { without_original_language: "ja" }
-        : {};
-    const tv = await tmdbDirect("/discover/tv", { with_genres: 16, sort_by: "popularity.desc", ...langParams });
-    return (tv.results || []).map((x) =>
-      mapTmdbItem({ ...x, media_type: "tv" }, params.categoria === "anime" ? "Anime" : "Desenho")
-    );
+    const seen = new Set();
+    return pages.map((item) => {
+      const id = String(item.tmdb_id ?? item.id ?? "");
+      const title = item.titulo || item.title || item.name || "Sem título";
+      return {
+        ...item,
+        id,
+        tmdb_id: id,
+        media_type: item.media_type || (item.title && !item.name ? "movie" : "tv"),
+        titulo: title,
+        title,
+        capa: item.capa || item.poster || "",
+        poster: item.poster || item.capa || "",
+        banner: item.banner || item.backdrop || "",
+        backdrop: item.backdrop || item.banner || "",
+        categoria: item.categoria || "Desenho",
+        nota: item.nota ?? item.vote_average ?? 0,
+        sinopse: item.sinopse || item.overview || "",
+      };
+    }).filter((item) => {
+      const key = `${item.media_type}:${item.tmdb_id}`;
+      if (!item.tmdb_id || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   async function loadContinueWatching() {
@@ -596,27 +761,9 @@
     epBox.classList.add("hidden");
 
     try {
-      let detailData = null;
-      try {
-        const res = await apiFetch(`/api/detalhes/${item.media_type}/${item.tmdb_id}`);
-        if (res.ok) detailData = await res.json();
-      } catch (_) {}
-
-      if (!detailData) {
-        const raw = await tmdbDirect(`/${item.media_type}/${item.tmdb_id}`);
-        const ext = await tmdbDirect(`/${item.media_type}/${item.tmdb_id}/external_ids`).catch(() => ({}));
-        detailData = {
-          ...mapTmdbItem({ ...raw, media_type: item.media_type }),
-          imdb_id: ext.imdb_id || raw.imdb_id || "",
-          temporadas: (raw.seasons || [])
-            .filter((s) => s.season_number > 0 && s.episode_count > 0)
-            .map((s) => ({
-              numero: s.season_number,
-              nome: s.name || `Temporada ${s.season_number}`,
-              episodios: s.episode_count,
-            })),
-        };
-      }
+      const response = await apiFetch(`/api/detalhes/${item.media_type}/${item.tmdb_id}`);
+      const detailData = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(detailData.erro || "Não foi possível carregar os detalhes.");
 
       currentDetail = { ...currentDetail, ...detailData };
       document.getElementById("modalSynopsis").textContent = currentDetail.sinopse;
@@ -641,7 +788,12 @@
           renderEpisodesGrid(found);
         };
       }
-    } catch (_) {}
+    } catch (error) {
+      modal.classList.add("hidden");
+      syncModalBodyLock();
+      showToast(error.message || "Não foi possível carregar os detalhes deste título.");
+      return;
+    }
 
     loadReviews(item.tmdb_id);
   }
@@ -1134,8 +1286,9 @@
 
     if (!item.imdb_id) {
       try {
-        const ext = await tmdbDirect(`/${item.media_type}/${item.tmdb_id}/external_ids`);
-        if (ext?.imdb_id) item.imdb_id = ext.imdb_id;
+        const response = await apiFetch(`/api/detalhes/${item.media_type}/${item.tmdb_id}`);
+        const details = response.ok ? await response.json() : {};
+        if (details.imdb_id) item.imdb_id = details.imdb_id;
       } catch (_) {}
     }
 
@@ -1276,24 +1429,128 @@
 
   document.getElementById("clearFilterBtn").addEventListener("click", () => {
     document.getElementById("searchInput").value = "";
+    document.getElementById("searchDropdown").classList.add("hidden");
+    document.getElementById("searchInput").setAttribute("aria-expanded", "false");
     showHome();
   });
 
+  const searchInput = document.getElementById("searchInput");
+  const searchDropdown = document.getElementById("searchDropdown");
+
+  function closeSearchDropdown() {
+    searchDropdown.classList.add("hidden");
+    searchInput.setAttribute("aria-expanded", "false");
+  }
+
+  function renderSearchSuggestions(items, query, loading = false) {
+    searchDropdown.replaceChildren();
+    const uniqueItems = [];
+    const seen = new Set();
+    for (const item of items || []) {
+      if (!item?.tmdb_id) continue;
+      const key = `${item.media_type}:${item.tmdb_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      uniqueItems.push(item);
+      if (uniqueItems.length >= 7) break;
+    }
+
+    if (!uniqueItems.length) {
+      const message = document.createElement("p");
+      message.className = "search-empty";
+      message.textContent = loading ? "Buscando no catálogo…" : "Nenhum título encontrado.";
+      searchDropdown.appendChild(message);
+    } else {
+      uniqueItems.forEach((item) => {
+        const option = document.createElement("button");
+        option.type = "button";
+        option.className = "search-suggestion";
+        option.setAttribute("role", "option");
+        option.setAttribute("aria-selected", "false");
+        if (item.capa) {
+          const poster = document.createElement("img");
+          poster.src = item.capa;
+          poster.alt = "";
+          poster.loading = "lazy";
+          poster.onerror = () => poster.remove();
+          option.appendChild(poster);
+        } else {
+          const poster = document.createElement("span");
+          poster.className = "search-suggestion-placeholder";
+          poster.textContent = (item.titulo || "A").slice(0, 1).toUpperCase();
+          option.appendChild(poster);
+        }
+        const copy = document.createElement("span");
+        copy.className = "search-suggestion-copy";
+        const title = document.createElement("span");
+        title.className = "search-suggestion-title";
+        title.textContent = item.titulo || item.title || "Sem título";
+        const meta = document.createElement("span");
+        meta.className = "search-suggestion-meta";
+        meta.textContent = [item.categoria || "Animação", item.ano || item.formato].filter(Boolean).join(" · ");
+        copy.append(title, meta);
+        const hint = document.createElement("span");
+        hint.className = "search-suggestion-hint";
+        hint.textContent = "Abrir";
+        option.append(copy, hint);
+        option.addEventListener("click", () => {
+          searchInput.value = item.titulo || item.title || "";
+          closeSearchDropdown();
+          openDetails(item);
+        });
+        searchDropdown.appendChild(option);
+      });
+    }
+
+    searchDropdown.classList.remove("hidden");
+    searchInput.setAttribute("aria-expanded", "true");
+  }
+
+  function searchLocalCatalog(query) {
+    const normalizedQuery = query.toLocaleLowerCase("pt-BR");
+    return catalogPool
+      .filter((item) => String(item.titulo || item.title || "").toLocaleLowerCase("pt-BR").includes(normalizedQuery))
+      .sort((a, b) => {
+        const aStarts = String(a.titulo || "").toLocaleLowerCase("pt-BR").startsWith(normalizedQuery);
+        const bStarts = String(b.titulo || "").toLocaleLowerCase("pt-BR").startsWith(normalizedQuery);
+        return Number(bStarts) - Number(aStarts);
+      });
+  }
+
   let searchTimer = null;
-  document.getElementById("searchInput").addEventListener("input", (e) => {
+  let searchRequestId = 0;
+  searchInput.addEventListener("focus", () => {
+    const query = searchInput.value.trim();
+    if (query) renderSearchSuggestions(searchLocalCatalog(query), query, true);
+  });
+  searchInput.addEventListener("input", (e) => {
     clearTimeout(searchTimer);
+    const requestId = ++searchRequestId;
     const q = e.target.value.trim();
     if (!q) {
+      closeSearchDropdown();
       showHome();
       return;
     }
+    const matches = searchLocalCatalog(q);
+    renderSearchSuggestions(matches, q, true);
+    homeSections.classList.add("hidden");
+    filteredSection.classList.remove("hidden");
+    filteredTitle.textContent = `Buscando “${q}”…`;
+    renderCards(filteredGrid, matches);
     searchTimer = setTimeout(async () => {
-      homeSections.classList.add("hidden");
-      filteredSection.classList.remove("hidden");
-      filteredTitle.textContent = `Resultados para "${q}"`;
       const results = await fetchCatalog({ q });
+      if (requestId !== searchRequestId) return;
+      filteredTitle.textContent = results.length
+        ? `Resultados para “${q}”`
+        : `Nenhum resultado para “${q}”`;
       renderCards(filteredGrid, results);
-    }, 350);
+      renderSearchSuggestions(results, q);
+    }, 180);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest(".search-area")) closeSearchDropdown();
   });
 
   // ---------------------------------------------------------------------------
@@ -1301,19 +1558,24 @@
   // ---------------------------------------------------------------------------
   (async () => {
     renderUserHeader();
+    initProfileSettings();
     setupCarouselArrows();
-    resolveApiBase().catch(() => {});
+    await resolveApiBase();
 
-    const [trending, animes, desenhos] = await Promise.all([
+    const [trending, animes, desenhos, acclaimed, franchises] = await Promise.all([
       fetchCatalog({ curadoria: "semana" }),
       fetchCatalog({ categoria: "anime" }),
       fetchCatalog({ categoria: "desenho" }),
+      fetchCatalog({ curadoria: "aclamados" }),
+      fetchCatalog({ curadoria: "franquias" }),
     ]);
 
     const seen = new Set();
-    catalogPool = [...trending, ...animes, ...desenhos].filter((it) => {
-      if (!it || seen.has(String(it.tmdb_id))) return false;
-      seen.add(String(it.tmdb_id));
+    catalogPool = [...trending, ...animes, ...desenhos, ...acclaimed, ...franchises].filter((item) => {
+      if (!item) return false;
+      const key = `${item.media_type}:${item.tmdb_id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     });
 
@@ -1321,6 +1583,11 @@
     renderCards(document.getElementById("trendingRow"), trending);
     renderCards(document.getElementById("animesRow"), animes);
     renderCards(document.getElementById("desenhosRow"), desenhos);
-    loadContinueWatching();
+    renderCards(document.getElementById("acclaimedRow"), acclaimed);
+    renderCards(document.getElementById("franchisesRow"), franchises);
+    if (!catalogPool.length) {
+      showToast("Catálogo indisponível. Confira TMDB_KEY ou TMDB_READ_TOKEN no backend.");
+    }
+    await loadContinueWatching();
   })();
 })();

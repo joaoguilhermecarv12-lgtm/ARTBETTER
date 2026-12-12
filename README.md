@@ -6,11 +6,12 @@ Streaming pessoal de animes e desenhos em PT-BR.
 - `backend/`: Flask. Deploy no Render com Root Directory `backend` e start `gunicorn app:app`.
 
 Variáveis do backend:
-- `TMDB_KEY` ou `TMDB_READ_TOKEN`
+- `TMDB_KEY` ou `TMDB_READ_TOKEN` (configure no Render; credenciais TMDB não ficam no frontend)
 - `ADDON_URL`, `PLAYER1_ADDON_URL`, `PLAYER2_ADDON_URL`, `CONSUMET_API_URL`
 - `DATABASE_URL` (PostgreSQL Neon)
 - `SECRET_KEY`
 - `GOOGLE_CLIENT_ID`
+- `SECRET_KEY` (obrigatória para assinar sessões e códigos OTP)
 - Validação real de Gmail/e-mail por código de 6 dígitos (OTP):
   - `BREVO_API_KEY` + `EMAIL_FROM` (recomendado no plano gratuito do Render, pois envia via HTTPS porta 443)
   - ou `RESEND_API_KEY` + `EMAIL_FROM`
@@ -38,3 +39,7 @@ app.register_blueprint(auth_verificacao_bp)
 ## Cadastro sem provedor de e-mail
 
 Defina `ALLOW_DEV_OTP=true` no Render para o backend devolver `codigo_dev`, que a tela de login exibe. Sem provedor configurado (Brevo, Resend ou SMTP), isso deve ficar ativo por padrão no `backend/email_verification.py`.
+
+## Perfil
+
+A edição de nome e foto usa a sessão autenticada em `/api/auth/perfil`. As fotos são validadas e reduzidas no navegador para até 300 KB antes de serem armazenadas na coluna `avatar` já existente. Não é necessário adicionar um serviço de arquivos ao projeto.
