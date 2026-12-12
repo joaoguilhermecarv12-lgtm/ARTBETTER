@@ -16,6 +16,72 @@
   let activeApiBase = CANDIDATE_APIS[0];
   let hlsInstance = null;
 
+  // ---------------------------------------------------------------------------
+  // REFLEXO ESPECULAR LIQUID GLASS SEGUINDO O PONTEIRO (LEVE & 60FPS)
+  // ---------------------------------------------------------------------------
+  document.addEventListener("pointermove", (e) => {
+    const target = e.target.closest(".lg-surface");
+    if (!target) return;
+    const rect = target.getBoundingClientRect();
+    target.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    target.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  }, { passive: true });
+
+  // Fecha menus de contexto ao clicar fora
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".options-dropdown-wrap")) {
+      document.getElementById("heroOptionsMenu")?.classList.add("hidden");
+      document.getElementById("modalOptionsMenu")?.classList.add("hidden");
+    }
+    if (!e.target.closest(".card-quick-actions") && !e.target.closest(".card-popover-menu")) {
+      document.querySelectorAll(".card-popover-menu").forEach((m) => m.classList.add("hidden"));
+    }
+  });
+
+  function showToast(msg) {
+    const container = document.getElementById("lgToastContainer");
+    if (!container) return;
+    const toast = document.createElement("div");
+    toast.className = "lg-toast";
+    toast.textContent = msg;
+    container.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(8px)";
+      toast.style.transition = "all 0.25s ease";
+      setTimeout(() => toast.remove(), 260);
+    }, 2600);
+  }
+
+  // ---------------------------------------------------------------------------
+  // BLOQUEIO DE SCROLL DA PÁGINA DE TRÁS NOS MODAIS & ABA DE EPISÓDIOS (PC)
+  // ---------------------------------------------------------------------------
+  function syncModalBodyLock() {
+    const detailsOpen = !document.getElementById("detailsModal").classList.contains("hidden");
+    const playerOpen = !document.getElementById("playerModal").classList.contains("hidden");
+    const anyOpen = detailsOpen || playerOpen;
+    document.documentElement.classList.toggle("modal-open", anyOpen);
+    document.body.classList.toggle("modal-open", anyOpen);
+  }
+
+  function isolateWheelScroll(el) {
+    if (!el) return;
+    el.addEventListener("wheel", (e) => {
+      const { scrollTop, scrollHeight, clientHeight } = el;
+      const atTop = scrollTop <= 0 && e.deltaY < 0;
+      const atBottom = scrollTop + clientHeight >= scrollHeight - 1 && e.deltaY > 0;
+      if (atTop || atBottom || scrollHeight <= clientHeight) {
+        e.preventDefault();
+      }
+      e.stopPropagation();
+    }, { passive: false });
+  }
+
+  isolateWheelScroll(document.getElementById("episodesGrid"));
+
+  // ---------------------------------------------------------------------------
+  // HELPERS DE API & TMDB
+  // ---------------------------------------------------------------------------
   function getAuthHeaders() {
     const token = localStorage.getItem("artbetter_token");
     const headers = { "Content-Type": "application/json" };
@@ -120,6 +186,7 @@
   }
 
   // Estado global
+  let catalogPool = [];
   let currentFeatured = null;
   let currentDetail = null;
   let currentSeason = 1;
@@ -140,6 +207,10 @@
     localStorage.setItem("artbetter_lista", JSON.stringify(items));
   }
 
+  function isInList(tmdbId) {
+    return getLocalList().some((x) => String(x.tmdb_id) === String(tmdbId));
+  }
+
   function getLocalProgress() {
     try {
       return JSON.parse(localStorage.getItem("artbetter_progresso") || "[]");
@@ -152,15 +223,115 @@
     localStorage.setItem("artbetter_progresso", JSON.stringify(items));
   }
 
-  function createMediaCard(item, extraBadge = "") {
+  function markAsWatched(item) {
+    const progItem = {
+      ...item,
+      temporada: item.temporada || 1,
+      episodio: item.episodio || 1,
+      assistido: true,
+      atualizado_em: new Date().toISOString(),
+    };
+    const list = getLocalProgress().filter((x) => String(x.tmdb_id) !== String(item.tmdb_id));
+    list.unshift(progItem);
+    setLocalProgress(list.slice(0, 24));
+    apiFetch("/api/progresso", {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: JSON.stringify(progItem),
+    }).catch(() => {});
+    loadContinueWatching();
+    showToast(`✓ "${item.titulo}" marcado como assistido`);
+  }
+
+  function removeFromProgress(item) {
+    const list = getLocalProgress().filter((x) => String(x.tmdb_id) !== String(item.tmdb_id));
+    setLocalProgress(list);
+    loadContinueWatching();
+    showToast(`Removido de Continuar Assistindo`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // SETAS LIQUID GLASS NAS FILEIRAS (ESQUERDA APARECE SÓ APÓS IR P/ DIREITA)
+  // ---------------------------------------------------------------------------
+  function updateRowArrows(rowEl) {
+    if (!rowEl) return;
+    const wrap = rowEl.closest(".row-carousel-wrap");
+    if (!wrap) return;
+    const leftBtn = wrap.querySelector(".row-arrow.left");
+    const rightBtn = wrap.querySelector(".row-arrow.right");
+
+    const scrollLeft = rowEl.scrollLeft;
+    const maxScroll = rowEl.scrollWidth - rowEl.clientWidth;
+
+    if (leftBtn) {
+      leftBtn.classList.toggle("arrow-hidden", scrollLeft <= 10);
+    }
+    if (rightBtn) {
+      rightBtn.classList.toggle("arrow-hidden", maxScroll <= 10 || scrollLeft >= maxScroll - 10);
+    }
+  }
+
+  function setupCarouselArrows() {
+    document.querySelectorAll(".row-carousel-wrap").forEach((wrap) => {
+      const row = wrap.querySelector(".cards-row");
+      const leftBtn = wrap.querySelector(".row-arrow.left");
+      const rightBtn = wrap.querySelector(".row-arrow.right");
+      if (!row) return;
+
+      row.addEventListener("scroll", () => updateRowArrows(row), { passive: true });
+      window.addEventListener("resize", () => updateRowArrows(row), { passive: true });
+
+      leftBtn?.addEventListener("click", () => {
+        const step = Math.max(360, Math.round(row.clientWidth * 0.78));
+        row.scrollBy({ left: -step, behavior: "smooth" });
+      });
+
+      rightBtn?.addEventListener("click", () => {
+        const step = Math.max(360, Math.round(row.clientWidth * 0.78));
+        row.scrollBy({ left: step, behavior: "smooth" });
+      });
+
+      updateRowArrows(row);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // CARDS COM BOTÃO DE SALVAR (+) E MENU DE 3 PONTOS (⋮) LIQUID GLASS
+  // ---------------------------------------------------------------------------
+  function createMediaCard(item, extraBadge = "", index = 0, isProgress = false) {
     const card = document.createElement("article");
     card.className = "media-card";
+    card.style.animationDelay = `${Math.min(index * 35, 350)}ms`;
+
+    const saved = isInList(item.tmdb_id);
     const poster =
       item.capa ||
       "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450'><rect width='100%' height='100%' fill='%23161a26'/><text x='50%' y='50%' fill='%239ca3af' font-family='sans-serif' font-size='16' text-anchor='middle'>ARTBETTER</text></svg>";
+
     card.innerHTML = `
       ${extraBadge ? `<span class="card-badge-ep">${extraBadge}</span>` : ""}
-      <img class="media-card-poster" src="${poster}" alt="${item.titulo}" loading="lazy" />
+
+      <div class="card-quick-actions">
+        <button type="button" class="card-lg-btn save-card-btn ${saved ? "saved" : ""}" title="${saved ? "Remover da Minha Lista" : "Salvar na Minha Lista"}" aria-label="Salvar">
+          ${saved ? "✓" : "+"}
+        </button>
+        <button type="button" class="card-lg-btn more-card-btn" title="Opções" aria-label="Opções">
+          &#8942;
+        </button>
+      </div>
+
+      <div class="card-popover-menu hidden" role="menu">
+        <button type="button" data-card-act="play"><span>▶</span> Assistir agora</button>
+        <button type="button" data-card-act="fav"><span>${saved ? "✓" : "+"}</span> ${saved ? "Remover da Minha Lista" : "Adicionar à Minha Lista"}</button>
+        <button type="button" data-card-act="watched"><span>✓</span> Marcar como assistido</button>
+        ${isProgress ? `<button type="button" data-card-act="remove-prog"><span>✕</span> Remover da fileira</button>` : ""}
+        <button type="button" data-card-act="details"><span>ℹ</span> Ver detalhes</button>
+      </div>
+
+      <div class="media-card-poster-wrap">
+        <img class="media-card-poster" src="${poster}" alt="${item.titulo}" loading="lazy" />
+      </div>
+
       <div class="media-card-body">
         <div class="media-card-title">${item.titulo}</div>
         <div class="media-card-sub">
@@ -169,6 +340,47 @@
         </div>
       </div>
     `;
+
+    const saveBtn = card.querySelector(".save-card-btn");
+    const moreBtn = card.querySelector(".more-card-btn");
+    const popover = card.querySelector(".card-popover-menu");
+
+    saveBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const nowSaved = await toggleFavorite(item);
+      saveBtn.classList.toggle("saved", nowSaved);
+      saveBtn.textContent = nowSaved ? "✓" : "+";
+      saveBtn.title = nowSaved ? "Remover da Minha Lista" : "Salvar na Minha Lista";
+      const favMenuBtn = popover.querySelector('[data-card-act="fav"]');
+      if (favMenuBtn) {
+        favMenuBtn.innerHTML = `<span>${nowSaved ? "✓" : "+"}</span> ${nowSaved ? "Remover da Minha Lista" : "Adicionar à Minha Lista"}`;
+      }
+    });
+
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const wasHidden = popover.classList.contains("hidden");
+      document.querySelectorAll(".card-popover-menu").forEach((m) => m.classList.add("hidden"));
+      if (wasHidden) popover.classList.remove("hidden");
+    });
+
+    popover.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const btn = e.target.closest("button[data-card-act]");
+      if (!btn) return;
+      popover.classList.add("hidden");
+      const act = btn.dataset.cardAct;
+      if (act === "play") openPlayer(item, item.temporada || 1, item.episodio || 1);
+      if (act === "fav") {
+        const nowSaved = await toggleFavorite(item);
+        saveBtn.classList.toggle("saved", nowSaved);
+        saveBtn.textContent = nowSaved ? "✓" : "+";
+      }
+      if (act === "watched") markAsWatched(item);
+      if (act === "remove-prog") removeFromProgress(item);
+      if (act === "details") openDetails(item);
+    });
+
     card.addEventListener("click", () => openDetails(item));
     return card;
   }
@@ -177,15 +389,26 @@
     container.innerHTML = "";
     if (!items || !items.length) {
       container.innerHTML = `<p style="color:var(--text-muted);font-size:0.9rem;">Nenhum título encontrado.</p>`;
+      updateRowArrows(container);
       return;
     }
-    items.forEach((item) => {
+    items.forEach((item, idx) => {
       const badge =
         isProgress && item.media_type !== "movie"
           ? `T${item.temporada || 1}:E${String(item.episodio || 1).padStart(2, "0")}`
           : "";
-      container.appendChild(createMediaCard(item, badge));
+      container.appendChild(createMediaCard(item, badge, idx, isProgress));
     });
+    requestAnimationFrame(() => updateRowArrows(container));
+  }
+
+  function syncHeroSaveButton() {
+    if (!currentFeatured) return;
+    const saved = isInList(currentFeatured.tmdb_id);
+    const btn = document.getElementById("heroListBtn");
+    const txt = document.getElementById("heroListBtnText");
+    if (btn) btn.classList.toggle("saved", saved);
+    if (txt) txt.textContent = saved ? "✓ Na Minha Lista" : "+ Minha Lista";
   }
 
   function setHero(item) {
@@ -198,16 +421,61 @@
     if (item.banner || item.capa) {
       document.getElementById("heroBackdrop").style.backgroundImage = `url('${item.banner || item.capa}')`;
     }
+    syncHeroSaveButton();
   }
 
   document.getElementById("heroWatchBtn").addEventListener("click", () => {
     if (currentFeatured) openPlayer(currentFeatured, 1, 1);
   });
 
-  document.getElementById("heroListBtn").addEventListener("click", () => {
-    if (currentFeatured) toggleFavorite(currentFeatured);
+  document.getElementById("heroListBtn").addEventListener("click", async () => {
+    if (!currentFeatured) return;
+    await toggleFavorite(currentFeatured);
+    syncHeroSaveButton();
   });
 
+  document.getElementById("heroOptionsBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    document.getElementById("heroOptionsMenu").classList.toggle("hidden");
+  });
+
+  document.getElementById("heroOptionsMenu").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-hero-action]");
+    if (!btn || !currentFeatured) return;
+    document.getElementById("heroOptionsMenu").classList.add("hidden");
+    const act = btn.dataset.heroAction;
+    if (act === "details") openDetails(currentFeatured);
+    if (act === "watched") markAsWatched(currentFeatured);
+    if (act === "surprise") triggerSurpriseMe();
+  });
+
+  // ---------------------------------------------------------------------------
+  // SURPREENDA-ME (BOTÃO FLUTUANTE LIQUID GLASS QUE PRIORIZA NÃO ASSISTIDOS)
+  // ---------------------------------------------------------------------------
+  function triggerSurpriseMe() {
+    if (!catalogPool.length) return;
+    const fab = document.getElementById("surpriseMeBtn");
+    const fabText = document.getElementById("surpriseMeText");
+    fab?.classList.add("spinning");
+    if (fabText) fabText.textContent = "Sorteando...";
+
+    const watchedIds = new Set(getLocalProgress().map((x) => String(x.tmdb_id)));
+    const unwatched = catalogPool.filter((x) => !watchedIds.has(String(x.tmdb_id)));
+    const source = unwatched.length ? unwatched : catalogPool;
+    const pick = source[Math.floor(Math.random() * source.length)];
+
+    setTimeout(() => {
+      fab?.classList.remove("spinning");
+      if (fabText) fabText.textContent = "Surpreenda-me";
+      if (pick) openDetails(pick, true);
+    }, 420);
+  }
+
+  document.getElementById("surpriseMeBtn")?.addEventListener("click", triggerSurpriseMe);
+
+  // ---------------------------------------------------------------------------
+  // CATÁLOGO & PROGRESSO
+  // ---------------------------------------------------------------------------
   async function fetchCatalog(params = {}) {
     const qs = new URLSearchParams(params).toString();
     try {
@@ -218,7 +486,6 @@
       }
     } catch (_) {}
 
-    // Fallback rápido direto do TMDB enquanto o Render acorda
     if (params.q) {
       const d = await tmdbDirect("/search/multi", { query: params.q, page: 1 });
       return (d.results || [])
@@ -267,33 +534,48 @@
 
   async function toggleFavorite(item) {
     const list = getLocalList();
-    const existsIdx = list.findIndex((x) => x.tmdb_id === item.tmdb_id && x.media_type === item.media_type);
-    const btn = document.getElementById("modalFavBtn");
+    const existsIdx = list.findIndex((x) => String(x.tmdb_id) === String(item.tmdb_id) && x.media_type === item.media_type);
+    const modalBtn = document.getElementById("modalFavBtn");
+    const modalTxt = document.getElementById("modalFavBtnText");
 
     if (existsIdx >= 0) {
       list.splice(existsIdx, 1);
       setLocalList(list);
-      if (btn) btn.textContent = "+ Minha Lista";
+      modalBtn?.classList.remove("saved");
+      if (modalTxt) modalTxt.textContent = "+ Minha Lista";
+      showToast(`Removido de Minha Lista`);
       apiFetch(`/api/lista/${item.tmdb_id}?media_type=${item.media_type}`, {
         method: "DELETE",
         headers: getAuthHeaders(),
       }).catch(() => {});
+      syncHeroSaveButton();
+      return false;
     } else {
       list.unshift(item);
       setLocalList(list);
-      if (btn) btn.textContent = "✓ Na Minha Lista";
+      modalBtn?.classList.add("saved");
+      if (modalTxt) modalTxt.textContent = "✓ Na Minha Lista";
+      showToast(`✓ "${item.titulo}" salvo na Minha Lista`);
       apiFetch("/api/lista", {
         method: "POST",
         headers: getAuthHeaders(),
         body: JSON.stringify(item),
       }).catch(() => {});
+      syncHeroSaveButton();
+      return true;
     }
   }
 
-  // DETALHES & EPISÓDIOS
-  async function openDetails(item) {
+  // ---------------------------------------------------------------------------
+  // MODAL DE DETALHES & EPISÓDIOS
+  // ---------------------------------------------------------------------------
+  async function openDetails(item, fromSurprise = false) {
     const modal = document.getElementById("detailsModal");
     modal.classList.remove("hidden");
+    syncModalBodyLock();
+
+    const surprisePill = document.getElementById("surpriseBadge");
+    if (surprisePill) surprisePill.classList.toggle("hidden", !fromSurprise);
 
     currentDetail = { ...item };
     currentSeason = item.temporada || 1;
@@ -305,8 +587,10 @@
     document.getElementById("modalPoster").src = item.capa || item.banner || "";
     document.getElementById("modalTags").textContent = `${item.categoria || "Animação"} · ${item.ano || ""} · ★ ${item.nota || "8.0"}`;
 
-    const inList = getLocalList().some((x) => x.tmdb_id === item.tmdb_id);
-    document.getElementById("modalFavBtn").textContent = inList ? "✓ Na Minha Lista" : "+ Minha Lista";
+    const saved = isInList(item.tmdb_id);
+    document.getElementById("modalFavBtn")?.classList.toggle("saved", saved);
+    const modalTxt = document.getElementById("modalFavBtnText");
+    if (modalTxt) modalTxt.textContent = saved ? "✓ Na Minha Lista" : "+ Minha Lista";
 
     const epBox = document.getElementById("episodesContainer");
     epBox.classList.add("hidden");
@@ -348,7 +632,9 @@
           sel.appendChild(opt);
         });
         sel.value = String(currentSeason);
-        renderEpisodesGrid(currentDetail.temporadas[0]);
+        const activeSeasonObj =
+          currentDetail.temporadas.find((x) => x.numero === currentSeason) || currentDetail.temporadas[0];
+        renderEpisodesGrid(activeSeasonObj);
         sel.onchange = () => {
           currentSeason = Number(sel.value) || 1;
           const found = currentDetail.temporadas.find((x) => x.numero === currentSeason);
@@ -363,7 +649,8 @@
   function renderEpisodesGrid(seasonObj) {
     const grid = document.getElementById("episodesGrid");
     grid.innerHTML = "";
-    const total = Math.min(seasonObj?.episodios || 24, 150);
+    grid.scrollTop = 0;
+    const total = Math.min(seasonObj?.episodios || 24, 200);
     for (let ep = 1; ep <= total; ep++) {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -385,8 +672,34 @@
     if (currentDetail) toggleFavorite(currentDetail);
   });
 
-  document.getElementById("closeDetailsBtn").addEventListener("click", () => {
+  document.getElementById("modalOptionsBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    document.getElementById("modalOptionsMenu").classList.toggle("hidden");
+  });
+
+  document.getElementById("modalOptionsMenu").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-modal-action]");
+    if (!btn || !currentDetail) return;
+    document.getElementById("modalOptionsMenu").classList.add("hidden");
+    const act = btn.dataset.modalAction;
+    if (act === "watched") markAsWatched(currentDetail);
+    if (act === "restart") openPlayer(currentDetail, 1, 1);
+    if (act === "surprise") triggerSurpriseMe();
+    if (act === "copy") {
+      navigator.clipboard?.writeText(currentDetail.titulo).catch(() => {});
+      showToast(`🔗 "${currentDetail.titulo}" copiado!`);
+    }
+  });
+
+  function closeDetailsModal() {
     document.getElementById("detailsModal").classList.add("hidden");
+    document.getElementById("modalOptionsMenu").classList.add("hidden");
+    syncModalBodyLock();
+  }
+
+  document.getElementById("closeDetailsBtn").addEventListener("click", closeDetailsModal);
+  document.getElementById("detailsModal").addEventListener("click", (e) => {
+    if (e.target.id === "detailsModal") closeDetailsModal();
   });
 
   // AVALIAÇÕES
@@ -442,9 +755,9 @@
     loadReviews(currentDetail.tmdb_id);
   });
 
-  // -------------------------------------------------------------------------
-  // PLAYER DE VÍDEO (3 PLAYERS EM HTTPS · SEM SANDBOX · SEM EMBED.SU · SEM P2P)
-  // -------------------------------------------------------------------------
+  // ---------------------------------------------------------------------------
+  // PLAYER DE VÍDEO (3 PLAYERS HTTPS · PT-BR REAL · SEM TELA PRETA)
+  // ---------------------------------------------------------------------------
   function buildDefaultThreePlayers(item, temporada, episodio) {
     const tid = encodeURIComponent(item.tmdb_id);
     const imdb = encodeURIComponent(item.imdb_id || "");
@@ -455,41 +768,78 @@
     const p3 = [];
 
     if (isMovie) {
-      if (imdb) {
-        p1.push({
-          nome: "SuperFlix (PT-BR)",
+      const movieRef = imdb || tid;
+      p1.push(
+        {
+          nome: "SuperFlix BR (.top)",
           titulo: `${item.titulo} · Dublado / Legendado`,
-          descricao: "Servidor Brasileiro HTTPS",
-          url: `https://superflixapi.dev/filme/${imdb}`,
+          descricao: "Servidor Brasileiro Principal",
+          url: `https://superflixapi.top/filme/${movieRef}`,
           player: 1,
           tipo: "embed",
           idioma: "PT-BR",
-        });
-        p1.push({
-          nome: "WarezCDN (PT-BR)",
+        },
+        {
+          nome: "SuperFlix Espelho (.run)",
           titulo: `${item.titulo} · Dublado / Legendado`,
-          descricao: "Servidor Brasileiro Alternativo",
-          url: `https://embed.warezcdn.link/filme/${imdb}`,
+          descricao: "Servidor Brasileiro Espelho 1",
+          url: `https://superflixapi.run/filme/${movieRef}`,
           player: 1,
           tipo: "embed",
           idioma: "PT-BR",
-        });
-      }
+        },
+        {
+          nome: "SuperFlix Espelho (.asia)",
+          titulo: `${item.titulo} · Dublado / Legendado`,
+          descricao: "Servidor Brasileiro Espelho 2",
+          url: `https://superflixapi.asia/filme/${movieRef}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        },
+        {
+          nome: "Embedder PT-BR",
+          titulo: `${item.titulo} · Áudio/Legenda PT-BR`,
+          descricao: "Player Multi-Idioma Brasileiro",
+          url: `https://embedder.net/e/movie?tmdb=${tid}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        },
+        {
+          nome: "SmashyStream PT-BR",
+          titulo: `${item.titulo} · Áudio/Legenda PT-BR`,
+          descricao: "Seletor de Áudio/Legenda PT-BR",
+          url: `https://player.smashy.stream/movie/${tid}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        }
+      );
       p2.push(
         {
-          nome: "VidSrc HD",
+          nome: "VidSrc XYZ (GDrive)",
           titulo: `${item.titulo} · Legendado HD`,
-          descricao: "Servidor Principal HD",
-          url: `https://vidsrc.cc/v2/embed/movie/${tid}`,
+          descricao: "Clique em SERVERS → GDrive",
+          url: `https://vidsrc.xyz/embed/movie/${tid}`,
           player: 2,
           tipo: "embed",
           idioma: "Legendado",
         },
         {
-          nome: "VidSrc XYZ",
-          titulo: `${item.titulo} · Legendado 2`,
-          descricao: "Servidor Secundário HD",
-          url: `https://vidsrc.xyz/embed/movie/${tid}`,
+          nome: "VidSrc IN (Espelho)",
+          titulo: `${item.titulo} · Legendado HD`,
+          descricao: "Espelho VidSrc 1",
+          url: `https://vidsrc.in/embed/movie/${tid}`,
+          player: 2,
+          tipo: "embed",
+          idioma: "Legendado",
+        },
+        {
+          nome: "VidSrc PM (Espelho 2)",
+          titulo: `${item.titulo} · Legendado HD`,
+          descricao: "Espelho VidSrc 2",
+          url: `https://vidsrc.pm/embed/movie/${tid}`,
           player: 2,
           tipo: "embed",
           idioma: "Legendado",
@@ -497,60 +847,115 @@
       );
       p3.push(
         {
-          nome: "VidLink HD",
-          titulo: `${item.titulo} · Multi-Servidor`,
-          descricao: "Servidor Alternativo HTTPS",
+          nome: "VidLink Pro HD",
+          titulo: `${item.titulo} · Alternativo Rápido`,
+          descricao: "Servidor Rápido 1",
           url: `https://vidlink.pro/movie/${tid}?primaryColor=8b5cf6&autoplay=true`,
           player: 3,
           tipo: "embed",
           idioma: "Alternativo",
         },
         {
-          nome: "AutoEmbed",
+          nome: "VidJoy Pro HD",
+          titulo: `${item.titulo} · Alternativo 2`,
+          descricao: "Servidor Rápido 2",
+          url: `https://vidjoy.pro/embed/movie/${tid}`,
+          player: 3,
+          tipo: "embed",
+          idioma: "Alternativo",
+        },
+        {
+          nome: "AutoEmbed HD",
           titulo: `${item.titulo} · Backup`,
           descricao: "Servidor Backup",
           url: `https://player.autoembed.cc/embed/movie/${tid}`,
           player: 3,
           tipo: "embed",
           idioma: "Alternativo",
+        },
+        {
+          nome: "MoviesAPI Club",
+          titulo: `${item.titulo} · Backup 2`,
+          descricao: "Servidor Backup 2",
+          url: `https://moviesapi.club/movie/${tid}`,
+          player: 3,
+          tipo: "embed",
+          idioma: "Alternativo",
         }
       );
     } else {
-      p1.push({
-        nome: "SuperFlix (PT-BR)",
-        titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
-        descricao: "Servidor Brasileiro HTTPS (Dub/Leg)",
-        url: `https://superflixapi.dev/serie/${tid}/${temporada}/${episodio}`,
-        player: 1,
-        tipo: "embed",
-        idioma: "PT-BR",
-      });
-      if (imdb) {
-        p1.push({
-          nome: "WarezCDN (PT-BR)",
-          titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
-          descricao: "Servidor Brasileiro Alternativo",
-          url: `https://embed.warezcdn.link/serie/${imdb}/${temporada}/${episodio}`,
+      const epTag = `T${temporada}:E${String(episodio).padStart(2, "0")}`;
+      p1.push(
+        {
+          nome: "SuperFlix BR (.top)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Brasileiro Principal",
+          url: `https://superflixapi.top/serie/${tid}/${temporada}/${episodio}`,
           player: 1,
           tipo: "embed",
           idioma: "PT-BR",
-        });
-      }
+        },
+        {
+          nome: "SuperFlix Espelho (.run)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Brasileiro Espelho 1",
+          url: `https://superflixapi.run/serie/${tid}/${temporada}/${episodio}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        },
+        {
+          nome: "SuperFlix Espelho (.asia)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Brasileiro Espelho 2",
+          url: `https://superflixapi.asia/serie/${tid}/${temporada}/${episodio}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        },
+        {
+          nome: "Embedder PT-BR",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Player Multi-Idioma Brasileiro",
+          url: `https://embedder.net/e/series?tmdb=${tid}&sea=${temporada}&epi=${episodio}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        },
+        {
+          nome: "SmashyStream PT-BR",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Seletor de Áudio/Legenda PT-BR",
+          url: `https://player.smashy.stream/tv/${tid}?s=${temporada}&e=${episodio}`,
+          player: 1,
+          tipo: "embed",
+          idioma: "PT-BR",
+        }
+      );
       p2.push(
         {
-          nome: "VidSrc HD",
-          titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
-          descricao: "Servidor Principal HD",
-          url: `https://vidsrc.cc/v2/embed/tv/${tid}/${temporada}/${episodio}`,
+          nome: "VidSrc XYZ (GDrive)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Clique em SERVERS → GDrive",
+          url: `https://vidsrc.xyz/embed/tv/${tid}/${temporada}/${episodio}`,
           player: 2,
           tipo: "embed",
           idioma: "Legendado",
         },
         {
-          nome: "VidSrc XYZ",
-          titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
-          descricao: "Servidor Secundário HD",
-          url: `https://vidsrc.xyz/embed/tv/${tid}/${temporada}/${episodio}`,
+          nome: "VidSrc IN (Espelho)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Espelho VidSrc 1",
+          url: `https://vidsrc.in/embed/tv/${tid}/${temporada}/${episodio}`,
+          player: 2,
+          tipo: "embed",
+          idioma: "Legendado",
+        },
+        {
+          nome: "VidSrc PM (Espelho 2)",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Espelho VidSrc 2",
+          url: `https://vidsrc.pm/embed/tv/${tid}/${temporada}/${episodio}`,
           player: 2,
           tipo: "embed",
           idioma: "Legendado",
@@ -558,19 +963,37 @@
       );
       p3.push(
         {
-          nome: "VidLink HD",
-          titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
-          descricao: "Servidor Alternativo HTTPS",
+          nome: "VidLink Pro HD",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Rápido 1",
           url: `https://vidlink.pro/tv/${tid}/${temporada}/${episodio}?primaryColor=8b5cf6&autoplay=true`,
           player: 3,
           tipo: "embed",
           idioma: "Alternativo",
         },
         {
-          nome: "AutoEmbed",
-          titulo: `${item.titulo} · T${temporada}:E${String(episodio).padStart(2, "0")}`,
+          nome: "VidJoy Pro HD",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Rápido 2",
+          url: `https://vidjoy.pro/embed/tv/${tid}/${temporada}/${episodio}`,
+          player: 3,
+          tipo: "embed",
+          idioma: "Alternativo",
+        },
+        {
+          nome: "AutoEmbed HD",
+          titulo: `${item.titulo} · ${epTag}`,
           descricao: "Servidor Backup",
           url: `https://player.autoembed.cc/embed/tv/${tid}/${temporada}/${episodio}`,
+          player: 3,
+          tipo: "embed",
+          idioma: "Alternativo",
+        },
+        {
+          nome: "MoviesAPI Club",
+          titulo: `${item.titulo} · ${epTag}`,
+          descricao: "Servidor Backup 2",
+          url: `https://moviesapi.club/tv/${tid}-${temporada}-${episodio}`,
           player: 3,
           tipo: "embed",
           idioma: "Alternativo",
@@ -585,6 +1008,13 @@
     if (!stream || !stream.url) return;
     const iframe = document.getElementById("playerIframe");
     const video = document.getElementById("playerVideo");
+    const loader = document.getElementById("playerLoader");
+    const loaderText = document.getElementById("playerLoaderText");
+    const extBtn = document.getElementById("openExternalBtn");
+    if (extBtn) extBtn.href = stream.url;
+
+    if (loader) loader.classList.remove("loaded");
+    if (loaderText) loaderText.textContent = `Conectando a ${stream.nome}...`;
 
     if (hlsInstance) {
       hlsInstance.destroy();
@@ -605,11 +1035,16 @@
         ? `${activeApiBase}/api/proxy-stream?url=${encodeURIComponent(stream.url)}`
         : stream.url;
 
+      video.onloadeddata = () => loader?.classList.add("loaded");
+
       if (finalUrl.includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
         hlsInstance = new window.Hls();
         hlsInstance.loadSource(finalUrl);
         hlsInstance.attachMedia(video);
-        hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
+        hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+          loader?.classList.add("loaded");
+          video.play().catch(() => {});
+        });
       } else {
         video.src = finalUrl;
         video.play().catch(() => {});
@@ -619,8 +1054,11 @@
       video.removeAttribute("src");
       video.classList.add("hidden");
       iframe.classList.remove("hidden");
-      // Garante ausência total de sandbox para não bloquear VidSrc, VidLink e SuperFlix
       iframe.removeAttribute("sandbox");
+      iframe.setAttribute("referrerpolicy", "origin");
+      iframe.onload = () => {
+        setTimeout(() => loader?.classList.add("loaded"), 350);
+      };
       iframe.src = stream.url;
     }
   }
@@ -641,7 +1079,7 @@
     servers.forEach((srv, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `server-item-btn${idx === activeServerIdx ? " active" : ""}`;
+      btn.className = `server-item-btn lg-surface${idx === activeServerIdx ? " active" : ""}`;
       btn.innerHTML = `
         <div>
           <div class="server-item-title">${srv.nome}</div>
@@ -665,6 +1103,7 @@
 
     document.getElementById("detailsModal").classList.add("hidden");
     document.getElementById("playerModal").classList.remove("hidden");
+    syncModalBodyLock();
 
     document.getElementById("playerNowTitle").textContent = item.titulo;
     document.getElementById("playerEpisodeBadge").textContent =
@@ -678,23 +1117,21 @@
       nextEpBtn.classList.add("hidden");
     }
 
-    // Salva progresso local e no backend
     const progItem = {
       ...item,
       temporada,
       episodio,
       atualizado_em: new Date().toISOString(),
     };
-    const progList = getLocalProgress().filter((x) => x.tmdb_id !== item.tmdb_id);
+    const progList = getLocalProgress().filter((x) => String(x.tmdb_id) !== String(item.tmdb_id));
     progList.unshift(progItem);
-    setLocalProgress(progList.slice(0, 20));
+    setLocalProgress(progList.slice(0, 24));
     apiFetch("/api/progresso", {
       method: "POST",
       headers: getAuthHeaders(),
       body: JSON.stringify(progItem),
     }).catch(() => {});
 
-    // Busca imdb_id se ainda não tiver (necessário para WarezCDN / filmes)
     if (!item.imdb_id) {
       try {
         const ext = await tmdbDirect(`/${item.media_type}/${item.tmdb_id}/external_ids`);
@@ -702,14 +1139,12 @@
       } catch (_) {}
     }
 
-    // Inicializa imediatamente os 3 players locais sem esperar cold start
     playerStreamsByGroup = buildDefaultThreePlayers(item, temporada, episodio);
     activePlayerGroup = 1;
     activeServerIdx = 0;
     renderPlayerServersUI();
     playStreamSource(playerStreamsByGroup[1][0]);
 
-    // Complementa com streams da API do Render (filtrando embed.su e qualquer P2P)
     try {
       const qs = new URLSearchParams({
         type: item.media_type,
@@ -724,7 +1159,10 @@
             s.url &&
             s.url.startsWith("http") &&
             s.tipo !== "p2p" &&
-            !s.url.includes("embed.su")
+            !s.url.includes("embed.su") &&
+            !s.url.includes("superflixapi.dev") &&
+            !s.url.includes("warezcdn.link") &&
+            !s.url.includes("vidsrc.cc")
         );
         if (valid.length) {
           const grouped = { 1: [], 2: [], 3: [] };
@@ -765,7 +1203,7 @@
     if (srv) playStreamSource(srv);
   });
 
-  document.getElementById("closePlayerBtn").addEventListener("click", () => {
+  function closePlayerModal() {
     if (hlsInstance) {
       hlsInstance.destroy();
       hlsInstance = null;
@@ -775,10 +1213,25 @@
     video.pause();
     video.removeAttribute("src");
     document.getElementById("playerModal").classList.add("hidden");
+    syncModalBodyLock();
     loadContinueWatching();
+  }
+
+  document.getElementById("closePlayerBtn").addEventListener("click", closePlayerModal);
+  document.getElementById("playerModal").addEventListener("click", (e) => {
+    if (e.target.id === "playerModal") closePlayerModal();
   });
 
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (!document.getElementById("playerModal").classList.contains("hidden")) closePlayerModal();
+      else if (!document.getElementById("detailsModal").classList.contains("hidden")) closeDetailsModal();
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // NAVEGAÇÃO & BUSCA
+  // ---------------------------------------------------------------------------
   const homeSections = document.getElementById("homeSections");
   const filteredSection = document.getElementById("filteredSection");
   const filteredGrid = document.getElementById("filteredGrid");
@@ -788,6 +1241,7 @@
     filteredSection.classList.add("hidden");
     homeSections.classList.remove("hidden");
     document.querySelectorAll(".nav-link").forEach((b) => b.classList.toggle("active", b.dataset.filter === "inicio"));
+    document.querySelectorAll(".cards-row").forEach(updateRowArrows);
   }
 
   document.querySelectorAll(".nav-link").forEach((btn) => {
@@ -842,9 +1296,12 @@
     }, 350);
   });
 
+  // ---------------------------------------------------------------------------
   // BOOT
+  // ---------------------------------------------------------------------------
   (async () => {
     renderUserHeader();
+    setupCarouselArrows();
     resolveApiBase().catch(() => {});
 
     const [trending, animes, desenhos] = await Promise.all([
@@ -852,6 +1309,13 @@
       fetchCatalog({ categoria: "anime" }),
       fetchCatalog({ categoria: "desenho" }),
     ]);
+
+    const seen = new Set();
+    catalogPool = [...trending, ...animes, ...desenhos].filter((it) => {
+      if (!it || seen.has(String(it.tmdb_id))) return false;
+      seen.add(String(it.tmdb_id));
+      return true;
+    });
 
     setHero(trending[0] || animes[0]);
     renderCards(document.getElementById("trendingRow"), trending);

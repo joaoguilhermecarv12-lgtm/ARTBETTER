@@ -591,167 +591,279 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     p2_url = os.environ.get("PLAYER2_ADDON_URL") or os.environ.get("ADDON_URL") or ""
     p3_url = os.environ.get("PLAYER3_ADDON_URL") or ""
 
-    # --- PLAYER 1: Português / Dublado PT-BR (HTTPS) ---
+    tid_q = urllib.parse.quote(tmdb_id)
+    imdb_q = urllib.parse.quote(imdb_id) if imdb_id else ""
+
+    # --- PLAYER 1: Português / Dublado & Multi-Áudio PT-BR (HTTPS) ---
     if media_type == "movie":
-        if imdb_id:
-            streams.append({
-                "nome": "Player 1 · SuperFlix (PT-BR)",
+        movie_ref = imdb_q or tid_q
+        streams.extend([
+            {
+                "nome": "SuperFlix BR (.top)",
                 "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
-                "descricao": "Servidor Brasileiro HTTPS",
-                "url": f"https://superflixapi.dev/filme/{urllib.parse.quote(imdb_id)}",
+                "descricao": "Servidor Brasileiro Principal",
+                "url": f"https://superflixapi.top/filme/{movie_ref}",
                 "player": 1,
                 "tipo": "embed",
                 "qualidade": "HD",
-                "idioma": "Dublado",
-            })
-            streams.append({
-                "nome": "Player 1 · WarezCDN (PT-BR)",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SuperFlix Espelho (.run)",
                 "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
-                "descricao": "Servidor Brasileiro Alternativo",
-                "url": f"https://embed.warezcdn.link/filme/{urllib.parse.quote(imdb_id)}",
+                "descricao": "Servidor Brasileiro Espelho 1",
+                "url": f"https://superflixapi.run/filme/{movie_ref}",
                 "player": 1,
                 "tipo": "embed",
                 "qualidade": "HD",
-                "idioma": "Dublado",
-            })
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SuperFlix Espelho (.asia)",
+                "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
+                "descricao": "Servidor Brasileiro Espelho 2",
+                "url": f"https://superflixapi.asia/filme/{movie_ref}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "Embedder PT-BR",
+                "titulo": f"{titulo or 'Filme'} · Áudio/Legenda PT-BR",
+                "descricao": "Player Multi-Idioma Brasileiro",
+                "url": f"https://embedder.net/e/movie?tmdb={tid_q}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SmashyStream PT-BR",
+                "titulo": f"{titulo or 'Filme'} · Áudio/Legenda PT-BR",
+                "descricao": "Seletor de Áudio/Legenda PT-BR",
+                "url": f"https://player.smashy.stream/movie/{tid_q}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+        ])
     else:
-        streams.append({
-            "nome": "Player 1 · SuperFlix (PT-BR)",
-            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d} (Dub/Leg)",
-            "descricao": "Servidor Brasileiro HTTPS",
-            "url": f"https://superflixapi.dev/serie/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
-            "player": 1,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Dublado",
-        })
-        if imdb_id:
-            streams.append({
-                "nome": "Player 1 · WarezCDN (PT-BR)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d} (Dub/Leg)",
-                "descricao": "Servidor Brasileiro Alternativo",
-                "url": f"https://embed.warezcdn.link/serie/{urllib.parse.quote(imdb_id)}/{temporada}/{episodio}",
+        streams.extend([
+            {
+                "nome": "SuperFlix BR (.top)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Brasileiro Principal",
+                "url": f"https://superflixapi.top/serie/{tid_q}/{temporada}/{episodio}",
                 "player": 1,
                 "tipo": "embed",
                 "qualidade": "HD",
-                "idioma": "Dublado",
-            })
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SuperFlix Espelho (.run)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Brasileiro Espelho 1",
+                "url": f"https://superflixapi.run/serie/{tid_q}/{temporada}/{episodio}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SuperFlix Espelho (.asia)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Brasileiro Espelho 2",
+                "url": f"https://superflixapi.asia/serie/{tid_q}/{temporada}/{episodio}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "Embedder PT-BR",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Player Multi-Idioma Brasileiro",
+                "url": f"https://embedder.net/e/series?tmdb={tid_q}&sea={temporada}&epi={episodio}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+            {
+                "nome": "SmashyStream PT-BR",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Seletor de Áudio/Legenda PT-BR",
+                "url": f"https://player.smashy.stream/tv/{tid_q}?s={temporada}&e={episodio}",
+                "player": 1,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "PT-BR",
+            },
+        ])
 
     if video_id:
         streams.extend(_fetch_stremio_streams(p1_url, media_type, video_id, 1))
 
-    # --- PLAYER 2: Legendado HD (HTTPS) ---
+    # --- PLAYER 2: Legendado HD (VidSrc XYZ / IN / PM com GDrive) ---
     if media_type == "movie":
-        streams.append({
-            "nome": "Player 2 · VidSrc HD",
-            "titulo": f"{titulo or 'Filme'} · Legendado HD",
-            "descricao": "Servidor Embed Principal",
-            "url": f"https://vidsrc.cc/v2/embed/movie/{urllib.parse.quote(tmdb_id)}",
-            "player": 2,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
+        streams.extend([
+            {
+                "nome": "VidSrc XYZ (GDrive)",
+                "titulo": f"{titulo or 'Filme'} · Legendado HD",
+                "descricao": "Clique em SERVERS → GDrive",
+                "url": f"https://vidsrc.xyz/embed/movie/{tid_q}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+            {
+                "nome": "VidSrc IN (Espelho)",
+                "titulo": f"{titulo or 'Filme'} · Legendado HD",
+                "descricao": "Espelho VidSrc 1",
+                "url": f"https://vidsrc.in/embed/movie/{tid_q}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+            {
+                "nome": "VidSrc PM (Espelho 2)",
+                "titulo": f"{titulo or 'Filme'} · Legendado HD",
+                "descricao": "Espelho VidSrc 2",
+                "url": f"https://vidsrc.pm/embed/movie/{tid_q}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+        ])
     else:
-        streams.append({
-            "nome": "Player 2 · VidSrc HD",
-            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-            "descricao": "Servidor Embed Principal",
-            "url": f"https://vidsrc.cc/v2/embed/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
-            "player": 2,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
+        streams.extend([
+            {
+                "nome": "VidSrc XYZ (GDrive)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Clique em SERVERS → GDrive",
+                "url": f"https://vidsrc.xyz/embed/tv/{tid_q}/{temporada}/{episodio}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+            {
+                "nome": "VidSrc IN (Espelho)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Espelho VidSrc 1",
+                "url": f"https://vidsrc.in/embed/tv/{tid_q}/{temporada}/{episodio}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+            {
+                "nome": "VidSrc PM (Espelho 2)",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Espelho VidSrc 2",
+                "url": f"https://vidsrc.pm/embed/tv/{tid_q}/{temporada}/{episodio}",
+                "player": 2,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            },
+        ])
 
     if video_id:
         streams.extend(_fetch_stremio_streams(p2_url, media_type, video_id, 2))
 
-    # --- PLAYER 3: Alternativo / Backup (HTTPS) ---
+    # --- PLAYER 3: Alternativo HD (VidLink / VidJoy / AutoEmbed / MoviesAPI) ---
     if media_type == "movie":
-        streams.append({
-            "nome": "Player 3 · VidLink HD",
-            "titulo": f"{titulo or 'Filme'} · Multi-Servidor",
-            "descricao": "Servidor Alternativo HTTPS",
-            "url": f"https://vidlink.pro/movie/{urllib.parse.quote(tmdb_id)}?primaryColor=8b5cf6&autoplay=true",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        streams.append({
-            "nome": "Player 3 · VidSrc XYZ",
-            "titulo": f"{titulo or 'Filme'} · Alternativo 2",
-            "descricao": "Servidor Alternativo HTTPS",
-            "url": f"https://vidsrc.xyz/embed/movie/{urllib.parse.quote(tmdb_id)}",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        streams.append({
-            "nome": "Player 3 · AutoEmbed",
-            "titulo": f"{titulo or 'Filme'} · Backup",
-            "descricao": "Servidor Backup",
-            "url": f"https://player.autoembed.cc/embed/movie/{urllib.parse.quote(tmdb_id)}",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        if imdb_id:
-            streams.append({
-                "nome": "Player 3 · MultiEmbed",
+        streams.extend([
+            {
+                "nome": "VidLink Pro HD",
+                "titulo": f"{titulo or 'Filme'} · Alternativo Rápido",
+                "descricao": "Servidor Rápido 1",
+                "url": f"https://vidlink.pro/movie/{tid_q}?primaryColor=8b5cf6&autoplay=true",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "VidJoy Pro HD",
+                "titulo": f"{titulo or 'Filme'} · Alternativo 2",
+                "descricao": "Servidor Rápido 2",
+                "url": f"https://vidjoy.pro/embed/movie/{tid_q}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "AutoEmbed HD",
+                "titulo": f"{titulo or 'Filme'} · Backup",
+                "descricao": "Servidor Backup",
+                "url": f"https://player.autoembed.cc/embed/movie/{tid_q}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "MoviesAPI Club",
                 "titulo": f"{titulo or 'Filme'} · Backup 2",
                 "descricao": "Servidor Backup 2",
-                "url": f"https://multiembed.mov/?video_id={urllib.parse.quote(imdb_id)}",
+                "url": f"https://moviesapi.club/movie/{tid_q}",
                 "player": 3,
                 "tipo": "embed",
                 "qualidade": "HD",
-                "idioma": "Legendado",
-            })
+                "idioma": "Alternativo",
+            },
+        ])
     else:
-        streams.append({
-            "nome": "Player 3 · VidLink HD",
-            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-            "descricao": "Servidor Alternativo HTTPS",
-            "url": f"https://vidlink.pro/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}?primaryColor=8b5cf6&autoplay=true",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        streams.append({
-            "nome": "Player 3 · VidSrc XYZ",
-            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-            "descricao": "Servidor Alternativo HTTPS",
-            "url": f"https://vidsrc.xyz/embed/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        streams.append({
-            "nome": "Player 3 · AutoEmbed",
-            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-            "descricao": "Servidor Backup",
-            "url": f"https://player.autoembed.cc/embed/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
-            "player": 3,
-            "tipo": "embed",
-            "qualidade": "HD",
-            "idioma": "Legendado",
-        })
-        if imdb_id:
-            streams.append({
-                "nome": "Player 3 · MultiEmbed",
+        streams.extend([
+            {
+                "nome": "VidLink Pro HD",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Rápido 1",
+                "url": f"https://vidlink.pro/tv/{tid_q}/{temporada}/{episodio}?primaryColor=8b5cf6&autoplay=true",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "VidJoy Pro HD",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Rápido 2",
+                "url": f"https://vidjoy.pro/embed/tv/{tid_q}/{temporada}/{episodio}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "AutoEmbed HD",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Backup",
+                "url": f"https://player.autoembed.cc/embed/tv/{tid_q}/{temporada}/{episodio}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Alternativo",
+            },
+            {
+                "nome": "MoviesAPI Club",
                 "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
                 "descricao": "Servidor Backup 2",
-                "url": f"https://multiembed.mov/?video_id={urllib.parse.quote(imdb_id)}&s={temporada}&e={episodio}",
+                "url": f"https://moviesapi.club/tv/{tid_q}-{temporada}-{episodio}",
                 "player": 3,
                 "tipo": "embed",
                 "qualidade": "HD",
-                "idioma": "Legendado",
-            })
+                "idioma": "Alternativo",
+            },
+        ])
 
     if video_id:
         streams.extend(_fetch_stremio_streams(p3_url, media_type, video_id, 3))
