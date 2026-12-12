@@ -868,6 +868,8 @@ def api_detalhes(tmdb_id: str, media_type: str | None = None):
 # ---------------------------------------------------------------------------
 # Fontes de Streaming (/api/assistir) · Somente Player 1 (Addon Render)
 # ---------------------------------------------------------------------------
+# Fontes de Streaming (/api/assistir) · 3 Players (1 Legendado, 2 e 3 PT-BR)
+# ---------------------------------------------------------------------------
 @app.get("/api/assistir/<tmdb_id>/<int:temporada>/<int:episodio>")
 def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     media_type = "movie" if request.args.get("type") == "movie" else "tv"
@@ -887,20 +889,26 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         episodio=episodio,
         imdb_id=imdb_id,
     )
-    player1_only = []
+    enriquecidos = []
     for st in streams:
-        if int(st.get("player", 1)) != 1:
+        p_num = int(st.get("player", 1))
+        if p_num not in (1, 2, 3):
             continue
         item = dict(st)
-        item["player"] = 1
-        item["grupo"] = 1
+        item["player"] = p_num
+        item["grupo"] = p_num
         if item.get("tipo") in ("hls", "direto") and item.get("url") and not item.get("proxy_url"):
             item["proxy_url"] = url_proxy(item["url"])
-        player1_only.append(item)
+        enriquecidos.append(item)
 
-    health = addon_health_status() if not player1_only else None
+    health = addon_health_status() if not enriquecidos else None
     return jsonify({
-        "streams": player1_only,
+        "streams": enriquecidos,
+        "players": {
+            "1": "Legendado",
+            "2": "PT-BR Dublado",
+            "3": "PT-BR Dublado",
+        },
         "addon_health": health,
     }), 200
 
