@@ -1,177 +1,215 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ARTBETTER</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Plus+Jakarta+Sans:wght@400;700;800&display=swap" rel="stylesheet">
-  <script>
-    (() => {
-      try {
-        const theme = localStorage.getItem("artbetter_theme");
-        if (theme === "dark" || theme === "light") document.documentElement.setAttribute("data-theme", theme);
-        const token = localStorage.getItem("ab_token");
-        const user = JSON.parse(localStorage.getItem("ab_user") || "null");
-        if (!token || !user) location.replace("login.html");
-      } catch {
-        try {
-          localStorage.removeItem("ab_token");
-          localStorage.removeItem("ab_user");
-        } catch {}
-        location.replace("login.html");
-      }
-    })();
-  </script>
-  <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ARTBETTER · Animes e Desenhos em HD</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
 </head>
 <body>
-  <div class="grain"></div>
+  <!-- NAVBAR LIQUID GLASS -->
+  <header class="glass-navbar">
+    <div class="nav-left">
+      <a href="index.html" class="brand-logo" id="brandHome">
+        <span class="brand-icon">AB</span>
+        <span class="brand-text">ARTBETTER</span>
+      </a>
+      <nav class="nav-links" aria-label="Navegação principal">
+        <button type="button" class="nav-link active" data-filter="inicio">Início</button>
+        <button type="button" class="nav-link" data-filter="anime">Animes</button>
+        <button type="button" class="nav-link" data-filter="desenho">Desenhos</button>
+        <button type="button" class="nav-link" data-filter="lista">Minha Lista</button>
+      </nav>
+    </div>
 
-  <header class="nav">
-    <a class="logo" href="/"><span>ART</span><b>BETTER</b></a>
-    <nav class="tabs" id="navTabs">
-      <button class="tab nav-tab active" data-tab="inicio">Início</button>
-      <button class="tab nav-tab" data-tab="animes">Animes</button>
-      <button class="tab nav-tab" data-tab="desenhos">Desenhos</button>
-      <button class="tab nav-tab" data-tab="lista">Minha Lista</button>
-      <button class="tab nav-tab" data-tab="watched">Assistidos</button>
-    </nav>
     <div class="nav-right">
-      <span class="api" id="api-status"><i></i><em>Verificando…</em></span>
-      <div class="search-wrap" id="searchWrap">
-        <input
-          type="search"
-          id="searchInput"
-          class="search"
-          placeholder="Buscar anime ou desenho..."
-          aria-label="Buscar obra"
-          aria-controls="searchDropdown"
-          aria-expanded="false"
-          autocomplete="off"
-        />
-        <button type="button" class="search-clear hidden" id="searchClearBtn" aria-label="Limpar busca">✕</button>
-        <div class="search-dropdown hidden" id="searchDropdown" role="listbox" aria-label="Sugestões de busca"></div>
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="search" id="searchInput" placeholder="Buscar anime, desenho ou filme..." aria-label="Buscar títulos" />
       </div>
-      <div class="avatar">AB</div>
-      <button type="button" class="settings-btn" id="settingsBtn" title="Configurações" aria-label="Configurações" aria-haspopup="dialog">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <path d="M12 8.25a3.75 3.75 0 1 0 0 7.5 3.75 3.75 0 0 0 0-7.5Z" />
-          <path d="m19.4 13.5 1.1.85-1.1 1.9-1.32-.47a7.75 7.75 0 0 1-1.2.7l-.22 1.4h-2.2l-.22-1.4a7.75 7.75 0 0 1-1.2-.7l-1.32.47-1.1-1.9 1.1-.85a7.65 7.65 0 0 1 0-1.4l-1.1-.85 1.1-1.9 1.32.47a7.75 7.75 0 0 1 1.2-.7l.22-1.4h2.2l.22 1.4a7.75 7.75 0 0 1 1.2.7l1.32-.47 1.1 1.9-1.1.85a7.65 7.65 0 0 1 0 1.4Z" transform="translate(-2.4 -1.4)" />
+
+      <button type="button" id="themeToggleBtn" class="icon-glass-btn" aria-label="Alternar tema" title="Modo Claro / Escuro">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
         </svg>
       </button>
+
+      <div id="userArea" class="user-area">
+        <a href="login.html" class="login-pill-btn">Entrar</a>
+      </div>
     </div>
   </header>
 
-  <main>
-    <section class="hero" id="hero">
-      <div class="aura"></div>
-      <div class="hero-bg" id="hero-bg"></div>
-      <div class="hero-content" id="hero-content"></div>
+  <!-- HERO FEATURED -->
+  <section id="heroSection" class="hero-banner">
+    <div class="hero-backdrop" id="heroBackdrop"></div>
+    <div class="hero-gradient"></div>
+    <div class="hero-content">
+      <span class="hero-badge" id="heroBadge">DESTAQUE DA SEMANA</span>
+      <h1 id="heroTitle">Carregando catálogo...</h1>
+      <div class="hero-meta" id="heroMeta"></div>
+      <p id="heroOverview">Preparando os melhores animes e animações em alta definição.</p>
+      <div class="hero-actions">
+        <button type="button" id="heroWatchBtn" class="btn-primary-glass">
+          <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          Assistir agora
+        </button>
+        <button type="button" id="heroListBtn" class="btn-secondary-glass">+ Minha Lista</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CONTEÚDO PRINCIPAL -->
+  <main class="main-content">
+    <!-- Resultados de Busca / Filtro -->
+    <section id="filteredSection" class="catalog-section hidden">
+      <div class="section-header">
+        <h2 id="filteredTitle">Resultados</h2>
+        <button type="button" id="clearFilterBtn" class="subtle-btn">Voltar ao início</button>
+      </div>
+      <div id="filteredGrid" class="cards-grid"></div>
     </section>
-    <div id="view"></div>
+
+    <!-- Seções da Home -->
+    <div id="homeSections">
+      <section id="continueSection" class="catalog-section hidden">
+        <div class="section-header">
+          <h2>Continuar Assistindo</h2>
+        </div>
+        <div id="continueRow" class="cards-row"></div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Em Alta na Semana</h2>
+        </div>
+        <div id="trendingRow" class="cards-row"></div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Animes Populares</h2>
+        </div>
+        <div id="animesRow" class="cards-row"></div>
+      </section>
+
+      <section class="catalog-section">
+        <div class="section-header">
+          <h2>Desenhos & Animações</h2>
+        </div>
+        <div id="desenhosRow" class="cards-row"></div>
+      </section>
+    </div>
   </main>
 
-  <div class="modal" id="modal" aria-hidden="true">
-    <div class="sheet detail-modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
-      <button class="close modal-close" id="m-close" aria-label="Fechar">✕</button>
-      <div class="player player-stage"><video id="video" controls playsinline></video></div>
-      <div class="sheet-body modal-body">
-        <p class="hint" id="hint"></p>
+  <!-- MODAL DE DETALHES & EPISÓDIOS -->
+  <div id="detailsModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-glass-panel details-panel">
+      <button type="button" id="closeDetailsBtn" class="modal-close-btn" aria-label="Fechar detalhes">&times;</button>
 
-        <div class="stream-toolbar">
-          <div class="player-switch" id="playerSwitch" role="group" aria-label="Escolher player">
-            <button type="button" class="chip stream-chip active" data-player="1">Player 1 · PT-BR<small></small></button>
-            <button type="button" class="chip stream-chip" data-player="2">Player 2 · Legendado<small></small></button>
-            <button type="button" class="chip stream-chip" data-player="3">Player 3 · Alternativo<small></small></button>
-          </div>
-          <div class="filters" id="m-filters" hidden>
-            <button class="chip stream-chip active" data-f="todos">Todas</button>
-            <button class="chip stream-chip" data-f="Dublado">Dublado PT-BR</button>
-            <button class="chip stream-chip" data-f="Legendado">Legendado</button>
-          </div>
-          <p class="status" id="m-status">Escolha um episódio para ver as fontes.</p>
-          <div class="source-actions"><button type="button" class="chip stream-chip" id="m-next-source">Próximo servidor ▸</button></div>
-          <div class="sources" id="m-sources"></div>
-        </div>
-
-        <div class="modal-info">
-          <h2 id="m-title"></h2>
-          <p class="ep-now" id="episodeNow"></p>
-          <div class="badges" id="m-badges"></div>
-          <div class="synopsis-box">
-            <p id="modalDesc" class="collapsed"></p>
-            <button type="button" class="more" id="synToggle" aria-expanded="false" hidden>Ler mais</button>
-          </div>
-        </div>
-
-        <div class="row-ctrl">
-          <select class="season-select" id="m-season" aria-label="Temporada"></select>
-          <button class="btn btn-s btn-secondary" id="m-fav">+ Minha Lista</button>
-        </div>
-        <div class="eps" id="modalEpisodes"></div>
-        <section class="related-section hidden" id="relatedSection"><h3>Franquia &amp; Obras Relacionadas</h3><div class="related-track" id="relatedTrack"></div></section>
-
-        <section class="reviews" id="reviewsSection">
-          <h3>Avaliações</h3>
-          <div class="rv-summary">
-            <div class="rv-score">
-              <b id="rvAvg">★ —</b>
-              <span class="rv-s" id="rvStars"></span>
-              <small id="rvCount"></small>
+      <div class="details-hero">
+        <img id="modalBackdrop" src="" alt="" class="details-backdrop-img" />
+        <div class="details-hero-overlay"></div>
+        <div class="details-header-info">
+          <img id="modalPoster" src="" alt="" class="details-poster-img" />
+          <div class="details-meta-col">
+            <div class="details-tags" id="modalTags"></div>
+            <h2 id="modalTitle">Título</h2>
+            <p id="modalSynopsis" class="details-synopsis"></p>
+            <div class="details-action-bar">
+              <button type="button" id="modalPlayBtn" class="btn-primary-glass">
+                <svg viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                Reproduzir
+              </button>
+              <button type="button" id="modalFavBtn" class="btn-secondary-glass">+ Minha Lista</button>
             </div>
-            <div class="rv-dist" id="rvDist"></div>
           </div>
-          <form class="rv-form" id="rvForm" novalidate>
-            <div class="rv-pick">
-              <div class="rv-stars" id="rvPick" role="group" aria-label="Sua nota de 1 a 5 estrelas"></div>
-              <span class="rv-label" id="rvLabel">Toque nas estrelas para avaliar</span>
-            </div>
-            <input id="rvNome" type="text" maxlength="30" placeholder="Seu nome ou apelido (opcional)" autocomplete="nickname">
-            <textarea id="rvTexto" rows="3" maxlength="600" placeholder="O que você achou desta obra?"></textarea>
-            <p class="msg" id="rvMsg" role="alert"></p>
-            <button class="btn btn-p btn-primary" type="submit">Publicar Avaliação</button>
-          </form>
-          <div class="rv-list" id="reviewsList"></div>
-        </section>
+        </div>
+      </div>
+
+      <!-- Seletor de Temporada e Episódios -->
+      <div id="episodesContainer" class="episodes-box hidden">
+        <div class="episodes-toolbar">
+          <h3>Episódios</h3>
+          <select id="seasonSelect" class="glass-select" aria-label="Selecionar temporada"></select>
+        </div>
+        <div id="episodesGrid" class="episodes-grid"></div>
+      </div>
+
+      <!-- Avaliações -->
+      <div class="reviews-box">
+        <h3>Avaliações</h3>
+        <form id="reviewForm" class="review-form">
+          <select id="reviewRating" class="glass-select" aria-label="Nota de 1 a 5">
+            <option value="5">★★★★★ (5)</option>
+            <option value="4">★★★★☆ (4)</option>
+            <option value="3">★★★☆☆ (3)</option>
+            <option value="2">★★☆☆☆ (2)</option>
+            <option value="1">★☆☆☆☆ (1)</option>
+          </select>
+          <input type="text" id="reviewText" placeholder="Escreva um comentário curto sobre o título..." maxlength="300" />
+          <button type="submit" class="btn-primary-glass small">Enviar</button>
+        </form>
+        <div id="reviewsList" class="reviews-list"></div>
       </div>
     </div>
   </div>
 
-  <div class="settings-overlay" id="settingsOverlay" aria-hidden="true">
-    <section class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-      <header class="settings-header">
-        <div><p class="settings-kicker">PERSONALIZE SUA EXPERIÊNCIA</p><h2 id="settingsTitle">Configurações</h2></div>
-        <button type="button" class="settings-close" id="settingsCloseBtn" aria-label="Fechar configurações">✕</button>
-      </header>
-      <section class="settings-section" aria-labelledby="appearanceTitle">
-        <h3 id="appearanceTitle">Aparência do Sistema</h3>
-        <div class="theme-options" role="group" aria-label="Tema do sistema">
-          <button type="button" class="theme-option" data-theme-choice="dark" aria-pressed="true">
-            <span class="theme-icon" aria-hidden="true">🌙</span><span class="theme-copy"><b>Modo Escuro</b><small>Grafite Neutro &amp; Roxo Profundo</small></span><span class="theme-check" aria-hidden="true">✓</span>
-          </button>
-          <button type="button" class="theme-option" data-theme-choice="light" aria-pressed="false">
-            <span class="theme-icon" aria-hidden="true">☀️</span><span class="theme-copy"><b>Modo Claro</b><small>Claro Suave &amp; Azul Safira</small></span><span class="theme-check" aria-hidden="true">✓</span>
-          </button>
+  <!-- MODAL DO PLAYER DE VÍDEO (3 PLAYERS EM HTTPS SEM SANDBOX) -->
+  <div id="playerModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="playerNowTitle">
+    <div class="modal-glass-panel player-panel">
+      <div class="player-top-bar">
+        <div>
+          <span class="player-eyebrow" id="playerEpisodeBadge">T1 : E01</span>
+          <h3 id="playerNowTitle">Reproduzindo</h3>
         </div>
-      </section>
-      <section class="settings-section" aria-labelledby="visualPrefsTitle">
-        <h3 id="visualPrefsTitle">Preferências Visuais</h3>
-        <div class="preference-row"><span class="preference-copy"><b>Luz Ambiente no Banner</b><small>Brilho suave na arte em destaque</small></span><button type="button" class="prefs-toggle" data-pref="aura" role="switch" aria-checked="true" aria-label="Luz Ambiente no Banner"></button></div>
-        <div class="preference-row"><span class="preference-copy"><b>Textura Cinematográfica</b><small>Film grain sutil sobre a interface</small></span><button type="button" class="prefs-toggle" data-pref="grain" role="switch" aria-checked="true" aria-label="Textura Cinematográfica (Film Grain)"></button></div>
-      </section>
-      <p class="settings-footer">Suas preferências são salvas automaticamente neste dispositivo.</p>
-    </section>
+        <div class="player-top-controls">
+          <button type="button" id="nextEpisodeBtn" class="glass-pill-small hidden">Próximo ep. &rsaquo;</button>
+          <button type="button" id="closePlayerBtn" class="modal-close-btn static" aria-label="Fechar player">&times;</button>
+        </div>
+      </div>
+
+      <!-- Área de reprodução (Iframe limpo SEM sandbox + HTML5 Video HLS) -->
+      <div class="video-stage">
+        <iframe
+          id="playerIframe"
+          src="about:blank"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allowfullscreen
+          loading="eager"
+        ></iframe>
+        <video id="playerVideo" class="hidden" controls playsinline></video>
+      </div>
+
+      <!-- Barra de seleção dos 3 Players -->
+      <div class="player-controls-panel">
+        <p class="player-hint">Se o vídeo demorar para iniciar, clique em <strong>Próximo servidor</strong> ou alterne entre os 3 players abaixo.</p>
+
+        <div class="player-tabs-row">
+          <div class="player-group-tabs" role="tablist" aria-label="Escolher player">
+            <button type="button" class="player-tab-btn active" data-player="1">Player 1 · PT-BR (<span id="countP1">2</span>)</button>
+            <button type="button" class="player-tab-btn" data-player="2">Player 2 · Legendado (<span id="countP2">2</span>)</button>
+            <button type="button" class="player-tab-btn" data-player="3">Player 3 · Alternativo (<span id="countP3">2</span>)</button>
+          </div>
+          <button type="button" id="nextServerBtn" class="next-server-btn">Próximo servidor &#9656;</button>
+        </div>
+
+        <div id="serversList" class="servers-list"></div>
+      </div>
+    </div>
   </div>
 
-  <button type="button" class="surprise-fab" id="surpriseBtn" title="Escolher um anime ou desenho aleatório">
-    <span class="surprise-glass-sheen" aria-hidden="true"></span>
-    <span class="surprise-icon" aria-hidden="true">✦</span>
-    <span class="surprise-label">Surpreenda-me</span>
-  </button>
-
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

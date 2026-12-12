@@ -1,400 +1,374 @@
-// Troque pela URL do seu backend no Render (use a mesma do app.js)
-const API_URL = "https://artbetter.onrender.com";
-// Client ID do Google (Google Cloud Console > APIs e serviços > Credenciais). Vazio = botão do Google oculto.
-let GOOGLE_CLIENT_ID = "";
-let googleLibraryReady = false;
-let googleInitialized = false;
-try {
-  if (localStorage.getItem("ab_token") && JSON.parse(localStorage.getItem("ab_user") || "null")) location.replace("index.html");
-} catch {
-  localStorage.removeItem("ab_token");
-  localStorage.removeItem("ab_user");
-}
+(() => {
+  const CANDIDATE_APIS = [
+    localStorage.getItem("artbetter_api_url"),
+    "https://artbetter-backend.onrender.com",
+    "https://artbetter.onrender.com",
+    window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+      ? "http://localhost:5000"
+      : null,
+  ].filter(Boolean);
 
-const $ = (s) => document.querySelector(s);
-const API_TIMEOUT_MS = 30000;
-async function fetchApi(path, options = {}) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), API_TIMEOUT_MS);
-  try {
-    return await fetch(API_URL + path, { ...options, signal: controller.signal });
-  } finally {
-    clearTimeout(timeoutId);
-  }
-}
+  let activeApiBase = CANDIDATE_APIS[0];
 
-let modo = "entrar";
-let identificador = "email";
-let cadastroPendente = null;
-let cooldownTimer = null;
-
-const DOMINIOS_DESCARTAVEIS = new Set([
-  "tempmail.com", "temp-mail.org", "10minutemail.com", "guerrillamail.com",
-  "mailinator.com", "yopmail.com", "sharklasers.com", "throwawaymail.com",
-  "getnada.com", "trashmail.com", "fakeinbox.com", "dispostable.com",
-  "maildrop.cc", "mintemail.com", "emailondeck.com", "mohmal.com"
-]);
-
-const TYPOS_DOMINIO = {
-  "gmal.com": "gmail.com",
-  "gmial.com": "gmail.com",
-  "gamil.com": "gmail.com",
-  "gnail.com": "gmail.com",
-  "gmail.con": "gmail.com",
-  "gmail.co": "gmail.com",
-  "gmail.com.br": "gmail.com",
-  "hotmal.com": "hotmail.com",
-  "outlok.com": "outlook.com"
-};
-
-function validarEmailRigoroso(emailRaw) {
-  const email = String(emailRaw || "").trim().toLowerCase();
-  if (!email || !email.includes("@")) return { valido: false, erro: "Informe um endereço de e-mail válido." };
-
-  const partes = email.split("@");
-  if (partes.length !== 2) return { valido: false, erro: "Formato de e-mail inválido." };
-
-  const [usuario, dominio] = partes;
-  if (!usuario || !dominio || !dominio.includes(".")) {
-    return { valido: false, erro: "Informe um domínio de e-mail válido (ex.: nome@gmail.com)." };
-  }
-
-  if (TYPOS_DOMINIO[dominio]) {
-    return { valido: false, erro: `Domínio inválido. Você quis dizer @${TYPOS_DOMINIO[dominio]}?` };
-  }
-
-  if (DOMINIOS_DESCARTAVEIS.has(dominio)) {
-    return { valido: false, erro: "E-mails temporários ou descartáveis não são permitidos. Use um Gmail ou e-mail pessoal real." };
-  }
-
-  // Regras oficiais do Google para contas @gmail.com / @googlemail.com
-  if (dominio === "gmail.com" || dominio === "googlemail.com") {
-    const baseUsuario = usuario.split("+")[0];
-    if (baseUsuario.length < 6 || baseUsuario.length > 30) {
-      return { valido: false, erro: "Endereços do Gmail precisam ter entre 6 e 30 caracteres antes do @gmail.com." };
+  async function resolveApiBase() {
+    for (const base of CANDIDATE_APIS) {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 5000);
+        const res = await fetch(`${base.replace(/\/$/, "")}/ping`, { signal: ctrl.signal });
+        clearTimeout(t);
+        if (res.ok) {
+          activeApiBase = base.replace(/\/$/, "");
+          localStorage.setItem("artbetter_api_url", activeApiBase);
+          return activeApiBase;
+        }
+      } catch (_) {}
     }
-    if (!/^[a-z0-9.]+$/.test(baseUsuario)) {
-      return { valido: false, erro: "Endereços do Gmail aceitam apenas letras (a-z), números (0-9) e pontos (.)." };
-    }
-    if (baseUsuario.startsWith(".") || baseUsuario.endsWith(".") || baseUsuario.includes("..")) {
-      return { valido: false, erro: "Formato de usuário do Gmail inválido (não pode começar, terminar ou repetir pontos)." };
-    }
-  } else if (!/^[a-z0-9._%+-]{2,64}@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)) {
-    return { valido: false, erro: "Informe um endereço de e-mail válido." };
+    return activeApiBase;
   }
 
-  return { valido: true, email };
-}
+  async function apiFetch(path, options = {}) {
+    const base = activeApiBase.replace(/\/$/, "");
+    try {
+      return await fetch(`${base}${path}`, options);
+    } catch (err) {
+      const fallback = await resolveApiBase();
+      return fetch(`${fallback}${path}`, options);
+    }
+  }
 
-function msg(t, tipo) {
-  const m = $("#msg");
-  m.textContent = t || "";
-  m.className = "msg" + (tipo === "info" ? " info" : tipo === "ok" ? " ok" : "");
-}
+  // Tema claro / escuro
+  const savedTheme = localStorage.getItem("artbetter_theme") || "dark";
+  document.documentElement.setAttribute("data-theme", savedTheme);
+  document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
+    const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("artbetter_theme", next);
+  });
 
-function msgCodigo(t, tipo) {
-  const m = $("#msg-codigo");
-  m.textContent = t || "";
-  m.className = "msg" + (tipo === "info" ? " info" : tipo === "ok" ? " ok" : "");
-}
+  // Botões de mostrar/ocultar senha (olho)
+  document.querySelectorAll(".toggle-senha-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.getAttribute("data-target");
+      const input = document.getElementById(targetId);
+      if (!input) return;
+      const isPassword = input.type === "password";
+      input.type = isPassword ? "text" : "password";
+      btn.setAttribute("aria-label", isPassword ? "Ocultar senha" : "Mostrar senha");
+      btn.querySelector(".eye-open")?.classList.toggle("hidden", isPassword);
+      btn.querySelector(".eye-closed")?.classList.toggle("hidden", !isPassword);
+    });
+  });
 
-function iniciarCooldownReenvio(segundos = 60) {
-  clearInterval(cooldownTimer);
-  const btn = $("#reenviar-codigo");
-  let restante = segundos;
-  btn.disabled = true;
-  btn.textContent = `Reenviar em ${restante}s`;
-  cooldownTimer = setInterval(() => {
-    restante -= 1;
-    if (restante <= 0) {
-      clearInterval(cooldownTimer);
+  const alertBox = document.getElementById("authAlert");
+  function showAlert(msg, type = "info", devCode = "") {
+    alertBox.className = `auth-alert ${type}`;
+    alertBox.innerHTML = "";
+    const textSpan = document.createElement("div");
+    textSpan.textContent = msg;
+    alertBox.appendChild(textSpan);
+
+    if (devCode) {
+      const codeBox = document.createElement("div");
+      codeBox.className = "dev-code-pill";
+      codeBox.title = "Clique para preencher automaticamente";
+      codeBox.textContent = devCode;
+      codeBox.addEventListener("click", () => {
+        const otpInput = document.getElementById("otpCodigo");
+        if (otpInput) otpInput.value = devCode;
+      });
+      alertBox.appendChild(codeBox);
+    }
+    alertBox.classList.remove("hidden");
+  }
+
+  function clearAlert() {
+    alertBox.classList.add("hidden");
+    alertBox.innerHTML = "";
+  }
+
+  // Controle de abas (Entrar / Criar conta) e método (E-mail / Telefone)
+  let currentMode = "login";
+  let currentMethod = "email";
+  let pendingEmail = "";
+
+  const heading = document.getElementById("authHeading");
+  const subtitle = document.getElementById("authSubtitle");
+
+  function syncForms() {
+    clearAlert();
+    document.querySelectorAll(".seg-tab").forEach((b) => {
+      const active = b.dataset.mode === currentMode;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".method-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.method === currentMethod);
+    });
+
+    document.getElementById("formLoginEmail").classList.toggle("hidden", !(currentMode === "login" && currentMethod === "email"));
+    document.getElementById("formRegisterEmail").classList.toggle("hidden", !(currentMode === "register" && currentMethod === "email"));
+    document.getElementById("formLoginPhone").classList.toggle("hidden", !(currentMode === "login" && currentMethod === "phone"));
+    document.getElementById("formRegisterPhone").classList.toggle("hidden", !(currentMode === "register" && currentMethod === "phone"));
+
+    if (currentMode === "login") {
+      heading.textContent = "Entrar no ARTBETTER";
+      subtitle.textContent = "Acesse sua conta para sincronizar sua lista e episódios assistidos.";
+    } else {
+      heading.textContent = "Criar sua conta";
+      subtitle.textContent = "Cadastre-se gratuitamente para salvar seus animes e desenhos favoritos.";
+    }
+  }
+
+  document.querySelectorAll(".seg-tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentMode = btn.dataset.mode;
+      syncForms();
+    });
+  });
+
+  document.querySelectorAll(".method-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentMethod = btn.dataset.method;
+      syncForms();
+    });
+  });
+
+  function concluirLogin(data) {
+    if (data.token) localStorage.setItem("artbetter_token", data.token);
+    if (data.usuario) localStorage.setItem("artbetter_usuario", JSON.stringify(data.usuario));
+    window.location.href = "index.html";
+  }
+
+  // 1. Login por E-mail
+  document.getElementById("formLoginEmail").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type='submit']");
+    btn.disabled = true;
+    clearAlert();
+    try {
+      const email = document.getElementById("loginEmail").value.trim();
+      const senha = document.getElementById("loginEmailSenha").value;
+      const res = await apiFetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, senha }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Não foi possível entrar.", "error");
+        return;
+      }
+      concluirLogin(data);
+    } catch (_) {
+      showAlert("Servidor iniciando no Render. Aguarde 15 segundos e tente novamente.", "error");
+    } finally {
       btn.disabled = false;
-      btn.textContent = "Reenviar código";
-    } else {
-      btn.textContent = `Reenviar em ${restante}s`;
     }
-  }, 1000);
-}
-
-function setSenhaVisivel(visivel) {
-  const input = $("#senha"), botao = $("#pw-toggle");
-  input.type = visivel ? "text" : "password";
-  botao.setAttribute("aria-label", visivel ? "Ocultar senha" : "Mostrar senha");
-  botao.setAttribute("aria-pressed", String(visivel));
-}
-$("#pw-toggle").addEventListener("click", () => {
-  setSenhaVisivel($("#senha").type === "password");
-  $("#senha").focus();
-});
-
-function mostrarEtapaCodigo(dados, codigoDev) {
-  cadastroPendente = dados;
-  $("#form").hidden = true;
-  $("#modo-tabs").hidden = true;
-  $("#identificador-tabs").hidden = true;
-  $("#google-bloco").hidden = true;
-  $("#form-codigo").hidden = false;
-  $("#titulo").textContent = "Confirme seu e-mail";
-  const desc = $("#verify-desc");
-  desc.replaceChildren();
-  const forte = document.createElement("strong");
-  forte.textContent = dados.email;
-  desc.append(codigoDev ? "Modo de teste: o servidor ainda não tem um provedor de e-mail configurado. Use o código abaixo para validar " : "Enviamos um código de 6 dígitos para ", forte, codigoDev ? "." : ". Digite abaixo para validar seu Gmail.");
-  $("#codigo").value = "";
-  msgCodigo(codigoDev ? `Seu código de verificação: ${codigoDev}` : "", codigoDev ? "info" : undefined);
-  iniciarCooldownReenvio(60);
-  setTimeout(() => $("#codigo").focus(), 50);
-}
-
-function voltarParaFormulario(manterMensagem = false) {
-  clearInterval(cooldownTimer);
-  cadastroPendente = null;
-  $("#form-codigo").hidden = true;
-  $("#form").hidden = false;
-  $("#modo-tabs").hidden = false;
-  $("#identificador-tabs").hidden = false;
-  $("#google-bloco").hidden = false;
-  if (!manterMensagem) msg("");
-}
-
-function setIdentificador(tipo) {
-  identificador = tipo;
-  $("#email").hidden = tipo !== "email";
-  $("#email").required = tipo === "email";
-  $("#telefone").hidden = tipo !== "telefone";
-  $("#telefone").required = tipo === "telefone";
-  document.querySelectorAll(".identificador button").forEach((button) => {
-    const ativo = button.dataset.identificador === tipo;
-    button.classList.toggle("on", ativo);
-    button.setAttribute("aria-selected", String(ativo));
   });
-  setModo(modo);
-}
 
-function setModo(m, { preservarMensagem = false } = {}) {
-  modo = m;
-  setSenhaVisivel(false);
-  voltarParaFormulario(preservarMensagem);
-  document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.modo === m));
-  const criar = m === "criar";
-  $("#nome").hidden = !criar;
-  $("#nome").required = criar;
-  $("#senha").autocomplete = criar ? "new-password" : "current-password";
-  $("#senha").placeholder = criar ? "Senha (mínimo 8 caracteres)" : "Senha";
-  $("#enviar").textContent = criar ? "Validar e-mail e criar conta" : "Entrar";
-  $("#titulo").textContent = criar ? "Crie sua conta no ARTBETTER" : "Entre para continuar assistindo";
-  if (!preservarMensagem) msg("");
-}
+  // 2. Cadastro por E-mail (Etapa 1: Solicitar código OTP)
+  document.getElementById("formRegisterEmail").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type='submit']");
+    btn.disabled = true;
+    clearAlert();
+    try {
+      const nome = document.getElementById("regNome").value.trim();
+      const email = document.getElementById("regEmail").value.trim().toLowerCase();
+      const senha = document.getElementById("regEmailSenha").value;
 
-function concluirLogin(d) {
-  if (!d?.token || !d?.usuario) throw new Error("O servidor não retornou uma sessão válida. Tente novamente.");
-  localStorage.setItem("ab_token", d.token);
-  localStorage.setItem("ab_user", JSON.stringify(d.usuario));
-  location.replace("index.html");
-}
+      const res = await apiFetch("/api/auth/registro/solicitar-codigo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nome, email, senha }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Erro ao solicitar código.", "error");
+        return;
+      }
 
-function irParaTelaDeLoginAposCadastro(emailOuTelefone) {
-  // Garante que nenhuma sessão seja salva automaticamente ao criar conta
-  localStorage.removeItem("ab_token");
-  localStorage.removeItem("ab_user");
-  $("#nome").value = "";
-  $("#senha").value = "";
-  if (identificador === "email" && emailOuTelefone) {
-    $("#email").value = emailOuTelefone;
-  } else if (identificador === "telefone" && emailOuTelefone) {
-    $("#telefone").value = emailOuTelefone;
-  }
-  setModo("entrar", { preservarMensagem: true });
-  msg("Conta criada e verificada com sucesso! Agora digite sua senha e clique em Entrar.", "ok");
-  setTimeout(() => $("#senha").focus(), 60);
-}
+      pendingEmail = email;
+      document.getElementById("registerEmailStep1").classList.add("hidden");
+      document.getElementById("registerEmailStep2").classList.remove("hidden");
 
-async function requisicao(path, body) {
-  const response = await fetchApi(path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const erro = new Error(data.erro || "Algo deu errado. Tente de novo.");
-    erro.status = response.status;
-    erro.data = data;
-    throw erro;
-  }
-  return data;
-}
-
-async function enviar(path, body, { aposCriarConta = false, identificadorUsado = "" } = {}) {
-  $("#enviar").disabled = true;
-  msg("");
-  const lento = setTimeout(() => msg("Acordando o servidor... na primeira vez pode levar cerca de 1 minuto.", "info"), 4000);
-  try {
-    const resposta = await requisicao(path, body);
-    if (aposCriarConta) {
-      irParaTelaDeLoginAposCadastro(identificadorUsado);
-    } else {
-      concluirLogin(resposta);
+      if (data.codigo_dev) {
+        document.getElementById("otpCodigo").value = data.codigo_dev;
+        showAlert(
+          "Use o código de 6 dígitos abaixo para ativar sua conta:",
+          "info",
+          data.codigo_dev
+        );
+      } else {
+        showAlert(data.mensagem || `Enviamos um código de 6 dígitos para ${email}.`, "info");
+      }
+    } catch (_) {
+      showAlert("Servidor iniciando no Render. Aguarde 15 segundos e tente novamente.", "error");
+    } finally {
+      btn.disabled = false;
     }
-  } catch (e) {
-    if (e?.data?.requer_verificacao && body?.email) {
-      mostrarEtapaCodigo({ email: body.email });
-      msgCodigo(e.message || "Digite o código de 6 dígitos enviado para o seu e-mail.", "info");
+  });
+
+  // Cadastro por E-mail (Etapa 2: Confirmar OTP -> redireciona para Entrar)
+  document.getElementById("btnConfirmarOtp").addEventListener("click", async () => {
+    const btn = document.getElementById("btnConfirmarOtp");
+    const codigo = document.getElementById("otpCodigo").value.replace(/\D/g, "");
+    if (codigo.length !== 6) {
+      showAlert("Digite os 6 dígitos do código de verificação.", "error");
       return;
     }
-    msg(
-      e?.name === "AbortError"
-        ? "O servidor demorou mais que o esperado. Tente novamente."
-        : e instanceof TypeError
-          ? "Não foi possível falar com o servidor. Confira sua conexão e tente novamente."
-          : e.message || "Não foi possível continuar. Confira os dados e tente novamente."
-    );
-  } finally {
-    clearTimeout(lento);
-    $("#enviar").disabled = false;
-  }
-}
+    btn.disabled = true;
+    try {
+      const res = await apiFetch("/api/auth/registro/confirmar-codigo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: pendingEmail, codigo }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Código inválido.", "error");
+        return;
+      }
 
-async function solicitarCodigoCadastro({ nome, email, senha }) {
-  $("#enviar").disabled = true;
-  msg("");
-  const lento = setTimeout(() => msg("Enviando código de verificação para seu e-mail...", "info"), 3000);
-  try {
-    const res = await requisicao("/api/auth/registro/solicitar-codigo", { nome, email, senha });
-    mostrarEtapaCodigo({ nome, email, senha }, res?.codigo_dev);
-  } catch (e) {
-    msg(
-      e?.name === "AbortError"
-        ? "O servidor demorou mais que o esperado. Tente novamente."
-        : e instanceof TypeError
-          ? "Não foi possível falar com o servidor. Confira sua conexão e tente novamente."
-          : e.message || "Não foi possível enviar o código de verificação."
-    );
-  } finally {
-    clearTimeout(lento);
-    $("#enviar").disabled = false;
-  }
-}
-
-document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => setModo(b.dataset.modo)));
-document.querySelectorAll(".identificador button").forEach((b) => b.addEventListener("click", () => setIdentificador(b.dataset.identificador)));
-
-$("#form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const nome = $("#nome").value.trim();
-  const email = $("#email").value.trim().toLowerCase();
-  const telefone = $("#telefone").value.trim();
-  const senha = $("#senha").value;
-
-  if (modo === "criar" && nome.length < 2) return msg("Informe seu nome.");
-  if (!senha) return msg("Informe sua senha.");
-  if (modo === "criar" && senha.length < 8) return msg("A senha precisa ter pelo menos 8 caracteres.");
-
-  if (identificador === "telefone") {
-    if (!/^\+[1-9][0-9\s().-]{7,22}$/.test(telefone)) {
-      return msg("Informe o telefone com código do país, por exemplo +5511999999999.");
+      // Reseta etapas e leva para a aba Entrar (sem login automático)
+      document.getElementById("registerEmailStep2").classList.add("hidden");
+      document.getElementById("registerEmailStep1").classList.remove("hidden");
+      document.getElementById("otpCodigo").value = "";
+      currentMode = "login";
+      currentMethod = "email";
+      syncForms();
+      document.getElementById("loginEmail").value = pendingEmail;
+      showAlert(data.mensagem || "Conta criada e verificada! Faça login para entrar.", "success");
+    } catch (_) {
+      showAlert("Erro de conexão ao confirmar código.", "error");
+    } finally {
+      btn.disabled = false;
     }
-    if (modo === "criar") {
-      return enviar("/api/auth/telefone/registro", { nome, telefone, senha }, { aposCriarConta: true, identificadorUsado: telefone });
-    }
-    return enviar("/api/auth/telefone/login", { telefone, senha });
-  }
-
-  const checkEmail = validarEmailRigoroso(email);
-  if (!checkEmail.valido) return msg(checkEmail.erro);
-
-  if (modo === "criar") {
-    return solicitarCodigoCadastro({ nome, email: checkEmail.email, senha });
-  }
-
-  enviar("/api/auth/login", { email: checkEmail.email, senha });
-});
-
-$("#codigo").addEventListener("input", (e) => {
-  e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6);
-});
-
-$("#form-codigo").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!cadastroPendente?.email) return voltarParaFormulario();
-  const codigo = $("#codigo").value.replace(/\D/g, "");
-  if (codigo.length !== 6) return msgCodigo("Digite os 6 dígitos enviados para o seu e-mail.");
-
-  $("#confirmar-codigo").disabled = true;
-  msgCodigo("");
-  try {
-    await requisicao("/api/auth/registro/confirmar-codigo", {
-      email: cadastroPendente.email,
-      codigo,
-    });
-    const emailVerificado = cadastroPendente.email;
-    irParaTelaDeLoginAposCadastro(emailVerificado);
-  } catch (err) {
-    msgCodigo(err.message || "Código inválido ou expirado. Tente novamente.");
-  } finally {
-    $("#confirmar-codigo").disabled = false;
-  }
-});
-
-$("#reenviar-codigo").addEventListener("click", async () => {
-  if (!cadastroPendente?.email) return;
-  msgCodigo("");
-  try {
-    const res = await requisicao("/api/auth/registro/reenviar-codigo", { email: cadastroPendente.email });
-    iniciarCooldownReenvio(60);
-    msgCodigo(
-      res?.codigo_dev
-        ? `Novo código de verificação: ${res.codigo_dev}`
-        : "Novo código enviado! Confira sua caixa de entrada e o spam.",
-      "ok"
-    );
-  } catch (err) {
-    msgCodigo(err.message || "Não foi possível reenviar o código agora.");
-  }
-});
-
-$("#voltar-cadastro").addEventListener("click", () => {
-  setModo("criar");
-  $("#email").focus();
-});
-
-function iniciarGoogle() {
-  if (!window.google) return;
-  googleLibraryReady = true;
-  if (!GOOGLE_CLIENT_ID || googleInitialized) return;
-  $("#google-btn").innerHTML = "";
-  google.accounts.id.initialize({
-    client_id: GOOGLE_CLIENT_ID,
-    callback: (response) => enviar("/api/auth/google", { credential: response.credential }),
   });
-  google.accounts.id.renderButton($("#google-btn"), {
-    theme: "filled_black",
-    size: "large",
-    shape: "pill",
-    text: "continue_with",
-    locale: "pt-BR",
-    width: 320,
-  });
-  googleInitialized = true;
-}
 
-async function carregarConfigGoogle() {
-  try {
-    const response = await fetchApi("/api/config");
-    if (response.ok) {
-      const config = await response.json();
-      GOOGLE_CLIENT_ID = config.google_client_id || "";
+  document.getElementById("btnReenviarOtp").addEventListener("click", async () => {
+    if (!pendingEmail) return;
+    try {
+      const res = await apiFetch("/api/auth/registro/reenviar-codigo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: pendingEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Não foi possível reenviar.", "error");
+        return;
+      }
+      if (data.codigo_dev) {
+        document.getElementById("otpCodigo").value = data.codigo_dev;
+        showAlert("Novo código gerado:", "info", data.codigo_dev);
+      } else {
+        showAlert("Novo código enviado para o seu e-mail!", "info");
+      }
+    } catch (_) {
+      showAlert("Erro ao reenviar código.", "error");
     }
-  } catch {}
-  if (GOOGLE_CLIENT_ID && googleLibraryReady) iniciarGoogle();
-}
+  });
 
-$("#google-fallback").addEventListener("click", () => {
-  if (!GOOGLE_CLIENT_ID) return msg("Configure GOOGLE_CLIENT_ID no ambiente do backend para ativar o login Google.");
-  if (!googleLibraryReady) return msg("Aguarde o carregamento do login Google e tente novamente.");
-  iniciarGoogle();
-});
+  document.getElementById("btnVoltarCadastro").addEventListener("click", () => {
+    document.getElementById("registerEmailStep2").classList.add("hidden");
+    document.getElementById("registerEmailStep1").classList.remove("hidden");
+    clearAlert();
+  });
 
-window.iniciarGoogle = iniciarGoogle;
-carregarConfigGoogle();
-if (window.google) iniciarGoogle();
+  // 3. Login por Telefone
+  document.getElementById("formLoginPhone").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type='submit']");
+    btn.disabled = true;
+    clearAlert();
+    try {
+      const telefone = document.getElementById("loginPhone").value.trim();
+      const senha = document.getElementById("loginPhoneSenha").value;
+      const res = await apiFetch("/api/auth/telefone/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ telefone, senha }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Falha ao entrar.", "error");
+        return;
+      }
+      concluirLogin(data);
+    } catch (_) {
+      showAlert("Servidor iniciando no Render. Tente novamente em instantes.", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // 4. Cadastro por Telefone -> redireciona para Entrar
+  document.getElementById("formRegisterPhone").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button[type='submit']");
+    btn.disabled = true;
+    clearAlert();
+    try {
+      const nome = document.getElementById("regPhoneNome").value.trim();
+      const telefone = document.getElementById("regPhone").value.trim();
+      const senha = document.getElementById("regPhoneSenha").value;
+      const res = await apiFetch("/api/auth/telefone/registro", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nome, telefone, senha }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert(data.erro || "Erro ao cadastrar telefone.", "error");
+        return;
+      }
+      currentMode = "login";
+      currentMethod = "phone";
+      syncForms();
+      document.getElementById("loginPhone").value = telefone;
+      showAlert(data.mensagem || "Conta criada! Faça login para entrar.", "success");
+    } catch (_) {
+      showAlert("Erro de conexão com o servidor.", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Inicializa resolução do backend e Google OAuth se configurado
+  (async () => {
+    await resolveApiBase();
+    try {
+      const res = await apiFetch("/api/config");
+      if (!res.ok) return;
+      const cfg = await res.json();
+      if (cfg.google_client_id && window.google?.accounts?.id) {
+        document.getElementById("googleSection").classList.remove("hidden");
+        window.google.accounts.id.initialize({
+          client_id: cfg.google_client_id,
+          callback: async (response) => {
+            try {
+              const authRes = await apiFetch("/api/auth/google", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ credential: response.credential }),
+              });
+              const authData = await authRes.json();
+              if (authRes.ok) concluirLogin(authData);
+              else showAlert(authData.erro || "Falha no login com Google.", "error");
+            } catch (_) {
+              showAlert("Erro ao autenticar com Google.", "error");
+            }
+          },
+        });
+        window.google.accounts.id.renderButton(document.getElementById("googleBtnContainer"), {
+          theme: "filled_black",
+          size: "large",
+          shape: "pill",
+          width: 340,
+        });
+      }
+    } catch (_) {}
+  })();
+})();
