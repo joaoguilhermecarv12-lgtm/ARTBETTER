@@ -864,7 +864,7 @@ def api_detalhes(tmdb_id: str, media_type: str | None = None):
 
 
 # ---------------------------------------------------------------------------
-# Fontes de Streaming (/api/assistir) via addons Stremio + Proxy HTTPS assinado
+# Fontes de Streaming (/api/assistir) · Apenas Player 1 (Addon Stremio Render)
 # ---------------------------------------------------------------------------
 @app.get("/api/assistir/<tmdb_id>/<int:temporada>/<int:episodio>")
 def api_assistir(tmdb_id: str, temporada: int, episodio: int):
@@ -885,11 +885,19 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         episodio=episodio,
         imdb_id=imdb_id,
     )
+    # Mantém exclusivamente o Player 1 (configurado em PLAYER1_ADDON_URL no Render)
+    player1_streams = []
     for st in streams:
-        if st.get("tipo") in ("hls", "direto") and st.get("url") and not st.get("proxy_url"):
-            st["proxy_url"] = url_proxy(st["url"])
+        if int(st.get("player", 1)) != 1:
+            continue
+        item = dict(st)
+        item["player"] = 1
+        item["grupo"] = 1
+        if item.get("tipo") in ("hls", "direto") and item.get("url") and not item.get("proxy_url"):
+            item["proxy_url"] = url_proxy(item["url"])
+        player1_streams.append(item)
 
-    return jsonify({"streams": streams}), 200
+    return jsonify({"streams": player1_streams}), 200
 
 
 # ---------------------------------------------------------------------------

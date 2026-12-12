@@ -1,0 +1,8 @@
+[33m31d50c5[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmain[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m correcao: mantem apenas o player 1 do addon no render e remove fontes fixas
+[33m7926fc7[m fix(backend,frontend): conecta playback_bp, adiciona dependencias ao requirements, sincroniza APIs e remocao de progresso
+[33m51cce34[m feat: addons PLAYER1-3 no topo com PT-BR primeiro e embeds validos como fallback
+[33m9f25eeb[m fix: players via addons do ambiente, loader do player sem travar e mensagem de sem servidores
+[33m0287fb6[m feat: separa contas e gerencia aparelhos conectados
+[33mfc81d21[m Merge branch 'main' of https://github.com/joaoguilhermecarv12-lgtm/ARTBETTER
+[33m8d5d140[m Finaliza sincronização com GitHub
+[33m0c79774[m Atualização do ARTBETTER
