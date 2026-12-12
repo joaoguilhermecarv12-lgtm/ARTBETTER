@@ -1281,10 +1281,23 @@
         titulo: item.titulo,
         imdb_id: item.imdb_id || "",
       }).toString();
-      const res = await Promise.race([
-        apiFetch(`/api/assistir/${item.tmdb_id}/${temporada}/${episodio}?${qs}`),
-        new Promise((resolve) => setTimeout(() => resolve(null), 15000)),
+      const endpoint = `/api/assistir/${item.tmdb_id}/${temporada}/${episodio}?${qs}`;
+
+      // Primeira tentativa com janela alargada para absorver eventual spin-up do Render Free
+      let res = await Promise.race([
+        apiFetch(endpoint),
+        new Promise((resolve) => setTimeout(() => resolve(null), 55000)),
       ]);
+
+      // Se a primeira chamada excedeu o tempo enquanto acordava o servidor, tenta novamente
+      if (!res && currentDetail === item && currentSeason === temporada && currentEpisode === episodio && playToken === tokenAntes) {
+        showPlayerMessage("Servidor do Render a iniciar, a tentar novamente...", false);
+        res = await Promise.race([
+          apiFetch(endpoint),
+          new Promise((resolve) => setTimeout(() => resolve(null), 45000)),
+        ]);
+      }
+
       if (res && res.ok) {
         apiRespondeu = true;
         const data = await res.json();
@@ -1309,7 +1322,7 @@
       showPlayerMessage(
         apiRespondeu
           ? "Nenhum servidor retornado pelos addons configurados no Render para este título."
-          : "Não foi possível obter resposta do backend no Render. Verifique se o serviço está ativo e com PLAYER1/2/3_ADDON_URL configurados.",
+          : "O backend no Render demorou a responder (instância gratuita pode estar a acordar). Aguarde alguns segundos e abra novamente ou verifique PLAYER1/2/3_ADDON_URL.",
         true
       );
       return;
