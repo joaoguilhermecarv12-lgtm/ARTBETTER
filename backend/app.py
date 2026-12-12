@@ -25,10 +25,13 @@ from flask_cors import CORS
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from email_verification import auth_verificacao_bp, init_verificacao_db
+from playback import playback_bp, url_proxy
+from player_sources import streams_para_episodio
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 768 * 1024
 CORS(app, resources={r"/*": {"origins": "*"}})
+app.register_blueprint(playback_bp)
 
 SECRET_KEY = os.environ.get("SECRET_KEY", "artbetter-secret-key-troque-no-render")
 TMDB_API_KEY = os.environ.get("TMDB_KEY", "").strip()
@@ -861,53 +864,11 @@ def api_detalhes(tmdb_id: str, media_type: str | None = None):
 
 
 # ---------------------------------------------------------------------------
-# Fontes de Streaming (/api/assistir) & Proxy HTTPS (/api/proxy-stream)
+# Fontes de Streaming (/api/assistir) via addons Stremio + Proxy HTTPS assinado
 # ---------------------------------------------------------------------------
-def _fetch_stremio_streams(base_url: str, media_type: str, video_id: str, player_num: int) -> list[dict]:
-    if not base_url:
-        return []
-    clean = base_url.strip().rstrip("/")
-    if clean.endswith("/manifest.json"):
-        clean = clean[: -len("/manifest.json")]
-    stremio_type = "movie" if media_type == "movie" else "series"
-    endpoint = f"{clean}/stream/{stremio_type}/{urllib.parse.quote(video_id, safe=':')}.json"
-    try:
-        req = urllib.request.Request(endpoint, headers={"Accept": "application/json", "User-Agent": "ARTBETTER/1.0"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return []
-
-    out = []
-    for st in data.get("streams") or []:
-        direct_url = (st.get("url") or "").strip()
-        external_url = (st.get("externalUrl") or "").strip()
-        url = direct_url or external_url
-        # Ignora streams puramente P2P (torrent/infoHash sem URL HTTP/HTTPS),
-        # pois navegadores web nao reproduzem BitTorrent direto e marcam como FALHOU.
-        if not url or not url.startswith(("http://", "https://")):
-            continue
-        title = st.get("title") or st.get("description") or st.get("name") or f"Player {player_num}"
-        nome = st.get("name") or f"Player {player_num}"
-        is_hls = ".m3u8" in url.lower()
-        tipo = "externo" if external_url and not direct_url else "hls" if is_hls else "direto"
-        out.append({
-            "nome": nome,
-            "titulo": title.replace("\n", " · "),
-            "descricao": st.get("description") or nome,
-            "url": url,
-            "player": player_num,
-            "tipo": tipo,
-            "qualidade": "1080p" if "1080" in title else "720p" if "720" in title else "HD",
-            "idioma": "Dublado" if re.search(r"dub|pt[- ]?br|dual|por", f"{nome} {title}", re.I) else "Legendado",
-        })
-    return out
-
-
 @app.get("/api/assistir/<tmdb_id>/<int:temporada>/<int:episodio>")
 def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     media_type = "movie" if request.args.get("type") == "movie" else "tv"
-    titulo = (request.args.get("titulo") or "").strip()
     imdb_id = (request.args.get("imdb_id") or "").strip()
 
     if not imdb_id:
@@ -917,356 +878,18 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         except Exception:
             pass
 
-    video_id = imdb_id if media_type == "movie" else (f"{imdb_id}:{temporada}:{episodio}" if imdb_id else "")
-    streams: list[dict] = []
-
-    p1_url = os.environ.get("PLAYER1_ADDON_URL") or os.environ.get("PT_ADDON_URL") or "https://archive-addon.onrender.com/manifest.json"
-    p2_url = os.environ.get("PLAYER2_ADDON_URL") or os.environ.get("ADDON_URL") or "https://watchhub.strem.io/manifest.json"
-    p3_url = os.environ.get("PLAYER3_ADDON_URL") or ""
-
-    tid_q = urllib.parse.quote(tmdb_id)
-    imdb_q = urllib.parse.quote(imdb_id) if imdb_id else ""
-
-    # --- PLAYER 1: Português / Dublado & Multi-Áudio PT-BR (HTTPS) ---
-    if media_type == "movie":
-        movie_ref = imdb_q or tid_q
-        streams.extend([
-            {
-                "nome": "SuperFlix BR (.top)",
-                "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
-                "descricao": "Servidor Brasileiro Principal",
-                "url": f"https://superflixapi.top/filme/{movie_ref}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SuperFlix Espelho (.run)",
-                "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
-                "descricao": "Servidor Brasileiro Espelho 1",
-                "url": f"https://superflixapi.run/filme/{movie_ref}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SuperFlix Espelho (.asia)",
-                "titulo": f"{titulo or 'Filme'} · Dublado / Legendado",
-                "descricao": "Servidor Brasileiro Espelho 2",
-                "url": f"https://superflixapi.asia/filme/{movie_ref}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "Embedder PT-BR",
-                "titulo": f"{titulo or 'Filme'} · Áudio/Legenda PT-BR",
-                "descricao": "Player Multi-Idioma Brasileiro",
-                "url": f"https://embedder.net/e/movie?tmdb={tid_q}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SmashyStream PT-BR",
-                "titulo": f"{titulo or 'Filme'} · Áudio/Legenda PT-BR",
-                "descricao": "Seletor de Áudio/Legenda PT-BR",
-                "url": f"https://player.smashy.stream/movie/{tid_q}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-        ])
-    else:
-        streams.extend([
-            {
-                "nome": "SuperFlix BR (.top)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Brasileiro Principal",
-                "url": f"https://superflixapi.top/serie/{tid_q}/{temporada}/{episodio}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SuperFlix Espelho (.run)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Brasileiro Espelho 1",
-                "url": f"https://superflixapi.run/serie/{tid_q}/{temporada}/{episodio}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SuperFlix Espelho (.asia)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Brasileiro Espelho 2",
-                "url": f"https://superflixapi.asia/serie/{tid_q}/{temporada}/{episodio}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "Embedder PT-BR",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Player Multi-Idioma Brasileiro",
-                "url": f"https://embedder.net/e/series?tmdb={tid_q}&sea={temporada}&epi={episodio}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-            {
-                "nome": "SmashyStream PT-BR",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Seletor de Áudio/Legenda PT-BR",
-                "url": f"https://player.smashy.stream/tv/{tid_q}?s={temporada}&e={episodio}",
-                "player": 1,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "PT-BR",
-            },
-        ])
-
-    if video_id:
-        streams.extend(_fetch_stremio_streams(p1_url, media_type, video_id, 1))
-
-    # --- PLAYER 2: Legendado HD (VidSrc XYZ / IN / PM com GDrive) ---
-    if media_type == "movie":
-        streams.extend([
-            {
-                "nome": "VidSrc XYZ (GDrive)",
-                "titulo": f"{titulo or 'Filme'} · Legendado HD",
-                "descricao": "Clique em SERVERS → GDrive",
-                "url": f"https://vidsrc.xyz/embed/movie/{tid_q}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-            {
-                "nome": "VidSrc IN (Espelho)",
-                "titulo": f"{titulo or 'Filme'} · Legendado HD",
-                "descricao": "Espelho VidSrc 1",
-                "url": f"https://vidsrc.in/embed/movie/{tid_q}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-            {
-                "nome": "VidSrc PM (Espelho 2)",
-                "titulo": f"{titulo or 'Filme'} · Legendado HD",
-                "descricao": "Espelho VidSrc 2",
-                "url": f"https://vidsrc.pm/embed/movie/{tid_q}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-        ])
-    else:
-        streams.extend([
-            {
-                "nome": "VidSrc XYZ (GDrive)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Clique em SERVERS → GDrive",
-                "url": f"https://vidsrc.xyz/embed/tv/{tid_q}/{temporada}/{episodio}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-            {
-                "nome": "VidSrc IN (Espelho)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Espelho VidSrc 1",
-                "url": f"https://vidsrc.in/embed/tv/{tid_q}/{temporada}/{episodio}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-            {
-                "nome": "VidSrc PM (Espelho 2)",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Espelho VidSrc 2",
-                "url": f"https://vidsrc.pm/embed/tv/{tid_q}/{temporada}/{episodio}",
-                "player": 2,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Legendado",
-            },
-        ])
-
-    if video_id:
-        streams.extend(_fetch_stremio_streams(p2_url, media_type, video_id, 2))
-
-    # --- PLAYER 3: Alternativo HD (VidLink / VidJoy / AutoEmbed / MoviesAPI) ---
-    if media_type == "movie":
-        streams.extend([
-            {
-                "nome": "VidLink Pro HD",
-                "titulo": f"{titulo or 'Filme'} · Alternativo Rápido",
-                "descricao": "Servidor Rápido 1",
-                "url": f"https://vidlink.pro/movie/{tid_q}?primaryColor=8b5cf6&autoplay=true",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "VidJoy Pro HD",
-                "titulo": f"{titulo or 'Filme'} · Alternativo 2",
-                "descricao": "Servidor Rápido 2",
-                "url": f"https://vidjoy.pro/embed/movie/{tid_q}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "AutoEmbed HD",
-                "titulo": f"{titulo or 'Filme'} · Backup",
-                "descricao": "Servidor Backup",
-                "url": f"https://player.autoembed.cc/embed/movie/{tid_q}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "MoviesAPI Club",
-                "titulo": f"{titulo or 'Filme'} · Backup 2",
-                "descricao": "Servidor Backup 2",
-                "url": f"https://moviesapi.club/movie/{tid_q}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-        ])
-    else:
-        streams.extend([
-            {
-                "nome": "VidLink Pro HD",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Rápido 1",
-                "url": f"https://vidlink.pro/tv/{tid_q}/{temporada}/{episodio}?primaryColor=8b5cf6&autoplay=true",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "VidJoy Pro HD",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Rápido 2",
-                "url": f"https://vidjoy.pro/embed/tv/{tid_q}/{temporada}/{episodio}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "AutoEmbed HD",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Backup",
-                "url": f"https://player.autoembed.cc/embed/tv/{tid_q}/{temporada}/{episodio}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-            {
-                "nome": "MoviesAPI Club",
-                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-                "descricao": "Servidor Backup 2",
-                "url": f"https://moviesapi.club/tv/{tid_q}-{temporada}-{episodio}",
-                "player": 3,
-                "tipo": "embed",
-                "qualidade": "HD",
-                "idioma": "Alternativo",
-            },
-        ])
-
-    if video_id:
-        streams.extend(_fetch_stremio_streams(p3_url, media_type, video_id, 3))
+    streams = streams_para_episodio(
+        media_id=tmdb_id,
+        tipo=media_type,
+        temporada=temporada,
+        episodio=episodio,
+        imdb_id=imdb_id,
+    )
+    for st in streams:
+        if st.get("tipo") in ("hls", "direto") and st.get("url") and not st.get("proxy_url"):
+            st["proxy_url"] = url_proxy(st["url"])
 
     return jsonify({"streams": streams}), 200
-
-
-@app.route("/api/proxy-stream", methods=["GET", "OPTIONS"])
-def proxy_stream():
-    if request.method == "OPTIONS":
-        resp = Response("", status=204)
-        resp.headers["Access-Control-Allow-Origin"] = "*"
-        resp.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-        resp.headers["Access-Control-Allow-Headers"] = "Range, Content-Type"
-        return resp
-
-    target_url = (request.args.get("url") or "").strip()
-    parsed = urllib.parse.urlparse(target_url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return jsonify({"erro": "URL de stream inválida."}), 400
-
-    host_lower = (parsed.hostname or "").lower()
-    if host_lower in ("localhost", "127.0.0.1", "0.0.0.0") or host_lower.startswith(("10.", "192.168.", "169.254.")):
-        return jsonify({"erro": "Host não permitido."}), 403
-
-    req_headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-        "Referer": f"{parsed.scheme}://{parsed.netloc}/",
-        "Accept": "*/*",
-    }
-    range_header = request.headers.get("Range")
-    if range_header:
-        req_headers["Range"] = range_header
-
-    req = urllib.request.Request(target_url, headers=req_headers)
-    try:
-        upstream = urllib.request.urlopen(req, timeout=20)
-    except urllib.error.HTTPError as exc:
-        return jsonify({"erro": f"Falha ao abrir stream ({exc.code})."}), exc.code
-    except Exception as exc:
-        return jsonify({"erro": "Não foi possível conectar à fonte do vídeo.", "detalhe": str(exc)}), 502
-
-    content_type = upstream.headers.get("Content-Type") or "application/octet-stream"
-    status_code = getattr(upstream, "status", 200) or 200
-
-    def generate():
-        try:
-            while True:
-                chunk = upstream.read(65536)
-                if not chunk:
-                    break
-                yield chunk
-        finally:
-            try:
-                upstream.close()
-            except Exception:
-                pass
-
-    out_headers = {
-        "Content-Type": content_type,
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
-        "Cache-Control": "no-cache",
-    }
-    for h in ("Content-Length", "Content-Range", "Accept-Ranges"):
-        val = upstream.headers.get(h)
-        if val:
-            out_headers[h] = val
-
-    return Response(stream_with_context(generate()), status=status_code, headers=out_headers)
 
 
 # ---------------------------------------------------------------------------

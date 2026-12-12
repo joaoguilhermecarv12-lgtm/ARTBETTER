@@ -1,11 +1,13 @@
 (() => {
-  const API_URL = "https://artbetter.onrender.com";
+  const SAVED_API = localStorage.getItem("artbetter_api_url");
   const CANDIDATE_APIS = [
-    API_URL,
+    SAVED_API,
+    "https://artbetter.onrender.com",
+    "https://artbetter-backend.onrender.com",
     window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
       ? "http://localhost:5000"
       : null,
-  ].filter(Boolean);
+  ].filter((v, i, arr) => Boolean(v) && arr.indexOf(v) === i);
 
   let activeApiBase = CANDIDATE_APIS[0];
   let hlsInstance = null;
@@ -507,6 +509,10 @@
   function removeFromProgress(item) {
     const list = getLocalProgress().filter((x) => String(x.tmdb_id) !== String(item.tmdb_id));
     setLocalProgress(list);
+    apiFetch(`/api/progresso/${encodeURIComponent(item.tmdb_id)}`, {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    }).catch(() => {});
     loadContinueWatching();
     showToast(`Removido de Continuar Assistindo`);
   }

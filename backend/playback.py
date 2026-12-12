@@ -23,7 +23,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 playback_bp = Blueprint("playback", __name__)
 
-SECRET_KEY = os.getenv("SECRET_KEY", "troque-esta-chave-em-producao")
+SECRET_KEY = os.getenv("SECRET_KEY", "artbetter-secret-key-troque-no-render")
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 TMDB = "https://api.themoviedb.org/3"
