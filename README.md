@@ -29,7 +29,7 @@ app.register_blueprint(auth_verificacao_bp)
 
 - `backend/player_sources.py` lê só `PLAYER1/2/3_ADDON_URL`, descarta o que não começa com `http://` ou `https://` (e P2P) e agrupa em Player 1, 2 e 3. Na rota `/api/assistir` do `backend/app.py`, chame `streams_para_episodio(...)` (exemplo no topo do módulo).
 - `backend/playback.py` (opcional) adiciona `/api/proxy-sign` e `/api/proxy-stream` com URLs assinadas (HMAC com `SECRET_KEY`) para tocar `http://` em HTTPS. Registre com `app.register_blueprint(playback_bp)`.
-- Sem streams, o player mostra uma mensagem de "nenhum servidor disponível". O loader do player some ao carregar a fonte ou, no máximo, em 4,5 s.
+- Os addons vêm primeiro (PT-BR/Dublado na frente). Quando o addon de um player não retorna links para o título, o `app.js` usa embeds de fallback nesse player. O loader do player some ao carregar a fonte ou, no máximo, em 4,5 s.
 
 ## Cadastro sem provedor de e-mail
 

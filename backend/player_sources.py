@@ -126,4 +126,6 @@ def streams_para_episodio(media_id, tipo, temporada, episodio, imdb_id=""):
             if item["url"] not in vistos:
                 vistos.add(item["url"])
                 saida.append(item)
+    # Português/PT-BR/Dublado na frente; dentro de cada faixa, mantém a ordem Player 1, 2, 3.
+    saida.sort(key=lambda s: (s["idioma"] != "PT-BR", s["player"]))
     return saida

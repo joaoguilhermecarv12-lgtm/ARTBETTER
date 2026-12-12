@@ -1039,7 +1039,35 @@
   let playToken = 0;
   const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  // Distribui os streams devolvidos por /api/assistir nos 3 players (sem listas fixas no código).
+  const ehPT = (s) => /pt[- ]?br|dubl|portugu[eê]s|\bpor\b|\bdual\b/i.test([s?.idioma, s?.nome, s?.titulo, s?.descricao].filter(Boolean).join(" "));
+
+  // Fallback: embeds usados só quando o addon do player não devolve links para o título.
+  function buildFallbackEmbeds(item, temporada, episodio) {
+    const tid = encodeURIComponent(item.tmdb_id);
+    const imdb = item.imdb_id ? encodeURIComponent(item.imdb_id) : "";
+    const filme = item.media_type === "movie";
+    const tag = filme ? "Filme" : `T${temporada}:E${String(episodio).padStart(2, "0")}`;
+    const out = { 1: [], 2: [], 3: [] };
+    const add = (player, nome, url, idioma, descricao) =>
+      out[player].push({ nome, titulo: `${item.titulo} · ${tag}`, descricao, url, player, tipo: "embed", idioma });
+    const ep = `${temporada}/${episodio}`;
+
+    add(1, "SuperFlix BR", filme ? `https://superflixapi.top/filme/${imdb || tid}` : `https://superflixapi.top/serie/${tid}/${ep}`, "PT-BR", "Servidor principal");
+    add(1, "Embedder PT-BR", filme ? `https://embedder.net/e/movie?tmdb=${tid}` : `https://embedder.net/e/series?tmdb=${tid}&sea=${temporada}&epi=${episodio}`, "PT-BR", "Backup 1");
+    add(1, "SmashyStream PT-BR", filme ? `https://player.smashy.stream/movie/${tid}` : `https://player.smashy.stream/tv/${tid}?s=${temporada}&e=${episodio}`, "PT-BR", "Backup 2");
+
+    add(2, "VidSrc XYZ", filme ? `https://vidsrc.xyz/embed/movie/${tid}` : `https://vidsrc.xyz/embed/tv/${tid}/${ep}`, "Legendado", "Servidor principal");
+    add(2, "VidSrc IN", filme ? `https://vidsrc.in/embed/movie/${tid}` : `https://vidsrc.in/embed/tv/${tid}/${ep}`, "Legendado", "Espelho 1");
+    add(2, "VidSrc PM", filme ? `https://vidsrc.pm/embed/movie/${tid}` : `https://vidsrc.pm/embed/tv/${tid}/${ep}`, "Legendado", "Espelho 2");
+
+    add(3, "VidLink Pro", filme ? `https://vidlink.pro/movie/${tid}?primaryColor=8b5cf6&autoplay=true` : `https://vidlink.pro/tv/${tid}/${ep}?primaryColor=8b5cf6&autoplay=true`, "Alternativo", "Servidor principal");
+    add(3, "VidJoy Pro", filme ? `https://vidjoy.pro/embed/movie/${tid}` : `https://vidjoy.pro/embed/tv/${tid}/${ep}`, "Alternativo", "Backup 1");
+    add(3, "AutoEmbed", filme ? `https://player.autoembed.cc/embed/movie/${tid}` : `https://player.autoembed.cc/embed/tv/${tid}/${ep}`, "Alternativo", "Backup 2");
+    add(3, "MoviesAPI Club", filme ? `https://moviesapi.club/movie/${tid}` : `https://moviesapi.club/tv/${tid}-${temporada}-${episodio}`, "Alternativo", "Backup 3");
+    return out;
+  }
+
+  // Distribui os streams devolvidos por /api/assistir nos 3 players (PT-BR/Dublado primeiro em cada player).
   function agruparStreams(streams) {
     const grouped = { 1: [], 2: [], 3: [] };
     const vistos = new Set();
@@ -1051,6 +1079,7 @@
       const g = Number(s.player ?? s.grupo);
       grouped[[1, 2, 3].includes(g) ? g : 1].push({ ...s, url });
     });
+    [1, 2, 3].forEach((g) => grouped[g].sort((a, b) => Number(!ehPT(a)) - Number(!ehPT(b))));
     return grouped;
   }
 
@@ -1248,11 +1277,14 @@
       } catch (_) {}
     }
 
-    playerStreamsByGroup = { 1: [], 2: [], 3: [] };
+    // Embeds de fallback já ficam disponíveis para clique manual enquanto os addons respondem.
+    const embeds = buildFallbackEmbeds(item, temporada, episodio);
+    playerStreamsByGroup = { 1: [...embeds[1]], 2: [...embeds[2]], 3: [...embeds[3]] };
     activePlayerGroup = 1;
     activeServerIdx = 0;
     renderPlayerServersUI();
-    showPlayerMessage("Buscando servidores disponíveis...", false);
+    showPlayerMessage("Buscando servidores nos addons...", false);
+    const tokenAntes = playToken;
 
     let streams = [];
     try {
@@ -1261,19 +1293,28 @@
         titulo: item.titulo,
         imdb_id: item.imdb_id || "",
       }).toString();
-      const res = await apiFetch(`/api/assistir/${item.tmdb_id}/${temporada}/${episodio}?${qs}`);
-      if (res.ok) {
+      const res = await Promise.race([
+        apiFetch(`/api/assistir/${item.tmdb_id}/${temporada}/${episodio}?${qs}`),
+        new Promise((resolve) => setTimeout(() => resolve(null), 8000)),
+      ]);
+      if (res && res.ok) {
         const data = await res.json();
         streams = Array.isArray(data.streams) ? data.streams : [];
       }
     } catch (_) {}
 
-    // Ignora a resposta se o usuário já trocou de episódio ou fechou o player.
+    // Ignora a resposta se o usuário trocou de episódio, fechou o player ou já escolheu um servidor.
     if (currentDetail !== item || currentSeason !== temporada || currentEpisode !== episodio) return;
     if (document.getElementById("playerModal").classList.contains("hidden")) return;
+    if (playToken !== tokenAntes) return;
 
-    playerStreamsByGroup = agruparStreams(streams);
-    const primeiro = [1, 2, 3].find((g) => playerStreamsByGroup[g].length);
+    // Addons no topo; embeds só nos players em que o addon não trouxe links para este título.
+    const doAddon = agruparStreams(streams);
+    playerStreamsByGroup = {};
+    [1, 2, 3].forEach((g) => {
+      playerStreamsByGroup[g] = doAddon[g].length ? doAddon[g] : embeds[g];
+    });
+    const primeiro = [1, 2, 3].find((g) => doAddon[g].length) || [1, 2, 3].find((g) => playerStreamsByGroup[g].length);
     if (!primeiro) {
       renderPlayerServersUI();
       showPlayerMessage("Nenhum servidor disponível para este episódio no momento. Tente outro episódio ou volte mais tarde.", true);
