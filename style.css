@@ -2070,3 +2070,8 @@ html[data-theme="light"] .row-arrow {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Estado vazio do player ---------- */
+.player-loader.empty .loader-ring{display:none}
+.player-loader.empty{padding:24px;text-align:center}
+.servers-empty{padding:12px 4px;font-size:.85rem;color:var(--text-muted)}

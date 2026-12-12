@@ -1035,250 +1035,47 @@
   // ---------------------------------------------------------------------------
   // PLAYER DE VÍDEO (3 PLAYERS HTTPS · PT-BR REAL · SEM TELA PRETA)
   // ---------------------------------------------------------------------------
-  function buildDefaultThreePlayers(item, temporada, episodio) {
-    const tid = encodeURIComponent(item.tmdb_id);
-    const imdb = encodeURIComponent(item.imdb_id || "");
-    const isMovie = item.media_type === "movie";
+  let loaderTimer = null;
+  let playToken = 0;
+  const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-    const p1 = [];
-    const p2 = [];
-    const p3 = [];
+  // Distribui os streams devolvidos por /api/assistir nos 3 players (sem listas fixas no código).
+  function agruparStreams(streams) {
+    const grouped = { 1: [], 2: [], 3: [] };
+    const vistos = new Set();
+    (Array.isArray(streams) ? streams : []).forEach((s) => {
+      const url = typeof s?.url === "string" ? s.url.trim() : "";
+      if (!/^https?:\/\//i.test(url) || vistos.has(url)) return;
+      if (s.tipo === "p2p" || s.infoHash) return;
+      vistos.add(url);
+      const g = Number(s.player ?? s.grupo);
+      grouped[[1, 2, 3].includes(g) ? g : 1].push({ ...s, url });
+    });
+    return grouped;
+  }
 
-    if (isMovie) {
-      const movieRef = imdb || tid;
-      p1.push(
-        {
-          nome: "SuperFlix BR (.top)",
-          titulo: `${item.titulo} · Dublado / Legendado`,
-          descricao: "Servidor Brasileiro Principal",
-          url: `https://superflixapi.top/filme/${movieRef}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SuperFlix Espelho (.run)",
-          titulo: `${item.titulo} · Dublado / Legendado`,
-          descricao: "Servidor Brasileiro Espelho 1",
-          url: `https://superflixapi.run/filme/${movieRef}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SuperFlix Espelho (.asia)",
-          titulo: `${item.titulo} · Dublado / Legendado`,
-          descricao: "Servidor Brasileiro Espelho 2",
-          url: `https://superflixapi.asia/filme/${movieRef}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "Embedder PT-BR",
-          titulo: `${item.titulo} · Áudio/Legenda PT-BR`,
-          descricao: "Player Multi-Idioma Brasileiro",
-          url: `https://embedder.net/e/movie?tmdb=${tid}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SmashyStream PT-BR",
-          titulo: `${item.titulo} · Áudio/Legenda PT-BR`,
-          descricao: "Seletor de Áudio/Legenda PT-BR",
-          url: `https://player.smashy.stream/movie/${tid}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        }
-      );
-      p2.push(
-        {
-          nome: "VidSrc XYZ (GDrive)",
-          titulo: `${item.titulo} · Legendado HD`,
-          descricao: "Clique em SERVERS → GDrive",
-          url: `https://vidsrc.xyz/embed/movie/${tid}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        },
-        {
-          nome: "VidSrc IN (Espelho)",
-          titulo: `${item.titulo} · Legendado HD`,
-          descricao: "Espelho VidSrc 1",
-          url: `https://vidsrc.in/embed/movie/${tid}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        },
-        {
-          nome: "VidSrc PM (Espelho 2)",
-          titulo: `${item.titulo} · Legendado HD`,
-          descricao: "Espelho VidSrc 2",
-          url: `https://vidsrc.pm/embed/movie/${tid}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        }
-      );
-      p3.push(
-        {
-          nome: "VidLink Pro HD",
-          titulo: `${item.titulo} · Alternativo Rápido`,
-          descricao: "Servidor Rápido 1",
-          url: `https://vidlink.pro/movie/${tid}?primaryColor=8b5cf6&autoplay=true`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "VidJoy Pro HD",
-          titulo: `${item.titulo} · Alternativo 2`,
-          descricao: "Servidor Rápido 2",
-          url: `https://vidjoy.pro/embed/movie/${tid}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "AutoEmbed HD",
-          titulo: `${item.titulo} · Backup`,
-          descricao: "Servidor Backup",
-          url: `https://player.autoembed.cc/embed/movie/${tid}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "MoviesAPI Club",
-          titulo: `${item.titulo} · Backup 2`,
-          descricao: "Servidor Backup 2",
-          url: `https://moviesapi.club/movie/${tid}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        }
-      );
-    } else {
-      const epTag = `T${temporada}:E${String(episodio).padStart(2, "0")}`;
-      p1.push(
-        {
-          nome: "SuperFlix BR (.top)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Brasileiro Principal",
-          url: `https://superflixapi.top/serie/${tid}/${temporada}/${episodio}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SuperFlix Espelho (.run)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Brasileiro Espelho 1",
-          url: `https://superflixapi.run/serie/${tid}/${temporada}/${episodio}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SuperFlix Espelho (.asia)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Brasileiro Espelho 2",
-          url: `https://superflixapi.asia/serie/${tid}/${temporada}/${episodio}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "Embedder PT-BR",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Player Multi-Idioma Brasileiro",
-          url: `https://embedder.net/e/series?tmdb=${tid}&sea=${temporada}&epi=${episodio}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        },
-        {
-          nome: "SmashyStream PT-BR",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Seletor de Áudio/Legenda PT-BR",
-          url: `https://player.smashy.stream/tv/${tid}?s=${temporada}&e=${episodio}`,
-          player: 1,
-          tipo: "embed",
-          idioma: "PT-BR",
-        }
-      );
-      p2.push(
-        {
-          nome: "VidSrc XYZ (GDrive)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Clique em SERVERS → GDrive",
-          url: `https://vidsrc.xyz/embed/tv/${tid}/${temporada}/${episodio}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        },
-        {
-          nome: "VidSrc IN (Espelho)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Espelho VidSrc 1",
-          url: `https://vidsrc.in/embed/tv/${tid}/${temporada}/${episodio}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        },
-        {
-          nome: "VidSrc PM (Espelho 2)",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Espelho VidSrc 2",
-          url: `https://vidsrc.pm/embed/tv/${tid}/${temporada}/${episodio}`,
-          player: 2,
-          tipo: "embed",
-          idioma: "Legendado",
-        }
-      );
-      p3.push(
-        {
-          nome: "VidLink Pro HD",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Rápido 1",
-          url: `https://vidlink.pro/tv/${tid}/${temporada}/${episodio}?primaryColor=8b5cf6&autoplay=true`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "VidJoy Pro HD",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Rápido 2",
-          url: `https://vidjoy.pro/embed/tv/${tid}/${temporada}/${episodio}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "AutoEmbed HD",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Backup",
-          url: `https://player.autoembed.cc/embed/tv/${tid}/${temporada}/${episodio}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        },
-        {
-          nome: "MoviesAPI Club",
-          titulo: `${item.titulo} · ${epTag}`,
-          descricao: "Servidor Backup 2",
-          url: `https://moviesapi.club/tv/${tid}-${temporada}-${episodio}`,
-          player: 3,
-          tipo: "embed",
-          idioma: "Alternativo",
-        }
-      );
+  // Mostra uma mensagem no palco do player (carregando / vazio) sem deixar mídia anterior tocando.
+  function showPlayerMessage(text, empty) {
+    const iframe = document.getElementById("playerIframe");
+    const video = document.getElementById("playerVideo");
+    const loader = document.getElementById("playerLoader");
+    const loaderText = document.getElementById("playerLoaderText");
+    playToken++;
+    clearTimeout(loaderTimer);
+    if (hlsInstance) {
+      hlsInstance.destroy();
+      hlsInstance = null;
     }
-
-    return { 1: p1, 2: p2, 3: p3 };
+    iframe.onload = null;
+    iframe.src = "about:blank";
+    iframe.classList.add("hidden");
+    video.onloadeddata = null;
+    video.pause();
+    video.removeAttribute("src");
+    video.classList.add("hidden");
+    loader?.classList.remove("loaded", "external");
+    loader?.classList.toggle("empty", Boolean(empty));
+    if (loaderText) loaderText.textContent = text;
   }
 
   function playStreamSource(stream) {
@@ -1288,19 +1085,30 @@
     const loader = document.getElementById("playerLoader");
     const loaderText = document.getElementById("playerLoaderText");
     const extBtn = document.getElementById("openExternalBtn");
+
+    const token = ++playToken;
+    clearTimeout(loaderTimer);
+    const hideLoader = () => {
+      if (token !== playToken) return;
+      clearTimeout(loaderTimer);
+      loader?.classList.add("loaded");
+    };
+
     if (extBtn) {
       extBtn.href = stream.url;
       extBtn.textContent = stream.tipo === "externo" ? "Abrir serviço oficial ↗" : "Abrir fora ↗";
     }
 
-    if (loader) loader.classList.remove("loaded");
-    loader?.classList.remove("external");
-    if (loaderText) loaderText.textContent = `Conectando a ${stream.nome}...`;
+    // O loader só volta a aparecer quando uma troca de fonte começa.
+    loader?.classList.remove("loaded", "external", "empty");
+    if (loaderText) loaderText.textContent = `Conectando a ${stream.nome || "servidor"}...`;
 
     if (hlsInstance) {
       hlsInstance.destroy();
       hlsInstance = null;
     }
+    iframe.onload = null;
+    video.onloadeddata = null;
 
     if (stream.tipo === "externo") {
       iframe.src = "about:blank";
@@ -1309,9 +1117,12 @@
       video.removeAttribute("src");
       video.classList.add("hidden");
       loader?.classList.add("external");
-      if (loaderText) loaderText.textContent = `${stream.nome} abre no serviço oficial. Use “Abrir serviço oficial” para continuar.`;
+      if (loaderText) loaderText.textContent = `${stream.nome || "Este serviço"} abre no serviço oficial. Use “Abrir serviço oficial” para continuar.`;
       return;
     }
+
+    // Garante que o loader nunca fique preso: some em até 4,5 s mesmo se a fonte demorar ou bloquear.
+    loaderTimer = setTimeout(hideLoader, 4500);
 
     const isDirectVideo =
       stream.tipo === "hls" ||
@@ -1323,18 +1134,20 @@
       iframe.classList.add("hidden");
       video.classList.remove("hidden");
 
-      const finalUrl = stream.url.startsWith("http://")
-        ? `${activeApiBase}/api/proxy-stream?url=${encodeURIComponent(stream.url)}`
-        : stream.url;
+      const finalUrl = stream.proxy_url
+        ? /^https?:/i.test(stream.proxy_url) ? stream.proxy_url : `${activeApiBase}${stream.proxy_url}`
+        : stream.url.startsWith("http://")
+          ? `${activeApiBase}/api/proxy-stream?url=${encodeURIComponent(stream.url)}`
+          : stream.url;
 
-      video.onloadeddata = () => loader?.classList.add("loaded");
+      video.onloadeddata = hideLoader;
 
       if (finalUrl.includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
         hlsInstance = new window.Hls();
         hlsInstance.loadSource(finalUrl);
         hlsInstance.attachMedia(video);
         hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-          loader?.classList.add("loaded");
+          hideLoader();
           video.play().catch(() => {});
         });
       } else {
@@ -1349,7 +1162,9 @@
       iframe.removeAttribute("sandbox");
       iframe.setAttribute("referrerpolicy", "origin");
       iframe.onload = () => {
-        setTimeout(() => loader?.classList.add("loaded"), 350);
+        let emBranco = false;
+        try { emBranco = iframe.contentWindow.location.href === "about:blank"; } catch (_) {}
+        if (!emBranco) hideLoader();
       };
       iframe.src = stream.url;
     }
@@ -1368,16 +1183,17 @@
     listEl.innerHTML = "";
     const servers = playerStreamsByGroup[activePlayerGroup] || [];
 
+    if (!servers.length) listEl.innerHTML = '<p class="servers-empty">Nenhum servidor neste player para este episódio.</p>';
     servers.forEach((srv, idx) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `server-item-btn lg-surface${idx === activeServerIdx ? " active" : ""}`;
       btn.innerHTML = `
         <div>
-          <div class="server-item-title">${srv.nome}</div>
-          <div class="server-item-sub">${srv.descricao || srv.titulo}</div>
+          <div class="server-item-title">${escHtml(srv.nome || "Servidor")}</div>
+          <div class="server-item-sub">${escHtml(srv.descricao || srv.titulo || "")}</div>
         </div>
-        <span class="server-tag">${srv.idioma || "HD"}</span>
+        <span class="server-tag">${escHtml(srv.idioma || "HD")}</span>
       `;
       btn.addEventListener("click", () => {
         activeServerIdx = idx;
@@ -1432,12 +1248,13 @@
       } catch (_) {}
     }
 
-    playerStreamsByGroup = buildDefaultThreePlayers(item, temporada, episodio);
+    playerStreamsByGroup = { 1: [], 2: [], 3: [] };
     activePlayerGroup = 1;
     activeServerIdx = 0;
     renderPlayerServersUI();
-    playStreamSource(playerStreamsByGroup[1][0]);
+    showPlayerMessage("Buscando servidores disponíveis...", false);
 
+    let streams = [];
     try {
       const qs = new URLSearchParams({
         type: item.media_type,
@@ -1447,30 +1264,25 @@
       const res = await apiFetch(`/api/assistir/${item.tmdb_id}/${temporada}/${episodio}?${qs}`);
       if (res.ok) {
         const data = await res.json();
-        const valid = (data.streams || []).filter(
-          (s) =>
-            s.url &&
-            s.url.startsWith("http") &&
-            s.tipo !== "p2p" &&
-            !s.url.includes("embed.su") &&
-            !s.url.includes("superflixapi.dev") &&
-            !s.url.includes("warezcdn.link") &&
-            !s.url.includes("vidsrc.cc")
-        );
-        if (valid.length) {
-          const grouped = { 1: [], 2: [], 3: [] };
-          valid.forEach((s) => {
-            const p = [1, 2, 3].includes(Number(s.player)) ? Number(s.player) : 3;
-            grouped[p].push(s);
-          });
-          if (!grouped[1].length) grouped[1] = playerStreamsByGroup[1];
-          if (!grouped[2].length) grouped[2] = playerStreamsByGroup[2];
-          if (!grouped[3].length) grouped[3] = playerStreamsByGroup[3];
-          playerStreamsByGroup = grouped;
-          renderPlayerServersUI();
-        }
+        streams = Array.isArray(data.streams) ? data.streams : [];
       }
     } catch (_) {}
+
+    // Ignora a resposta se o usuário já trocou de episódio ou fechou o player.
+    if (currentDetail !== item || currentSeason !== temporada || currentEpisode !== episodio) return;
+    if (document.getElementById("playerModal").classList.contains("hidden")) return;
+
+    playerStreamsByGroup = agruparStreams(streams);
+    const primeiro = [1, 2, 3].find((g) => playerStreamsByGroup[g].length);
+    if (!primeiro) {
+      renderPlayerServersUI();
+      showPlayerMessage("Nenhum servidor disponível para este episódio no momento. Tente outro episódio ou volte mais tarde.", true);
+      return;
+    }
+    activePlayerGroup = primeiro;
+    activeServerIdx = 0;
+    renderPlayerServersUI();
+    playStreamSource(playerStreamsByGroup[primeiro][0]);
   }
 
   document.querySelectorAll(".player-tab-btn").forEach((btn) => {
@@ -1480,20 +1292,20 @@
       renderPlayerServersUI();
       const first = playerStreamsByGroup[activePlayerGroup]?.[0];
       if (first) playStreamSource(first);
+      else showPlayerMessage("Este player não tem servidores para este episódio. Escolha outro player.", true);
     });
   });
 
   document.getElementById("nextServerBtn").addEventListener("click", () => {
-    const currentList = playerStreamsByGroup[activePlayerGroup] || [];
-    if (activeServerIdx + 1 < currentList.length) {
-      activeServerIdx += 1;
-    } else {
-      activePlayerGroup = activePlayerGroup >= 3 ? 1 : activePlayerGroup + 1;
-      activeServerIdx = 0;
-    }
+    const flat = [];
+    [1, 2, 3].forEach((g) => (playerStreamsByGroup[g] || []).forEach((_, i) => flat.push([g, i])));
+    if (!flat.length) return;
+    const pos = flat.findIndex(([g, i]) => g === activePlayerGroup && i === activeServerIdx);
+    const [g, i] = flat[(pos + 1) % flat.length];
+    activePlayerGroup = g;
+    activeServerIdx = i;
     renderPlayerServersUI();
-    const srv = playerStreamsByGroup[activePlayerGroup]?.[activeServerIdx];
-    if (srv) playStreamSource(srv);
+    playStreamSource(playerStreamsByGroup[g][i]);
   });
 
   function closePlayerModal() {
