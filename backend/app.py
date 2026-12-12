@@ -866,6 +866,8 @@ def api_detalhes(tmdb_id: str, media_type: str | None = None):
 # ---------------------------------------------------------------------------
 # Fontes de Streaming (/api/assistir) · Apenas Player 1 (Addon Stremio Render)
 # ---------------------------------------------------------------------------
+# Fontes de Streaming (/api/assistir) · Somente Player 1 (Addon Render)
+# ---------------------------------------------------------------------------
 @app.get("/api/assistir/<tmdb_id>/<int:temporada>/<int:episodio>")
 def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     media_type = "movie" if request.args.get("type") == "movie" else "tv"
@@ -885,8 +887,7 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         episodio=episodio,
         imdb_id=imdb_id,
     )
-    # Mantém exclusivamente o Player 1 (configurado em PLAYER1_ADDON_URL no Render)
-    player1_streams = []
+    player1_only = []
     for st in streams:
         if int(st.get("player", 1)) != 1:
             continue
@@ -895,9 +896,13 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
         item["grupo"] = 1
         if item.get("tipo") in ("hls", "direto") and item.get("url") and not item.get("proxy_url"):
             item["proxy_url"] = url_proxy(item["url"])
-        player1_streams.append(item)
+        player1_only.append(item)
 
-    return jsonify({"streams": player1_streams}), 200
+    health = addon_health_status() if not player1_only else None
+    return jsonify({
+        "streams": player1_only,
+        "addon_health": health,
+    }), 200
 
 
 # ---------------------------------------------------------------------------
