@@ -37,6 +37,32 @@
     }
   }
 
+  function getDeviceName() {
+    const ua = navigator.userAgent || "";
+    const browser = navigator.brave
+      ? "Brave"
+      : /Edg\//.test(ua)
+        ? "Edge"
+        : /OPR\//.test(ua)
+          ? "Opera"
+          : /Firefox\//.test(ua)
+            ? "Firefox"
+            : /Chrome\//.test(ua)
+              ? "Chrome"
+              : /Safari\//.test(ua)
+                ? "Safari"
+                : "Navegador";
+    const platform = navigator.userAgentData?.platform || navigator.platform || "Dispositivo";
+    return `${browser} · ${platform}`.slice(0, 80);
+  }
+
+  function authRequestHeaders() {
+    return {
+      "Content-Type": "application/json",
+      "X-Device-Name": getDeviceName(),
+    };
+  }
+
   // Tema claro / escuro
   const savedTheme = localStorage.getItem("artbetter_theme") || "dark";
   document.documentElement.setAttribute("data-theme", savedTheme);
@@ -151,7 +177,7 @@
       const senha = document.getElementById("loginEmailSenha").value;
       const res = await apiFetch("/api/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authRequestHeaders(),
         body: JSON.stringify({ email, senha }),
       });
       const data = await res.json();
@@ -288,7 +314,7 @@
       const senha = document.getElementById("loginPhoneSenha").value;
       const res = await apiFetch("/api/auth/telefone/login", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: authRequestHeaders(),
         body: JSON.stringify({ telefone, senha }),
       });
       const data = await res.json();
@@ -351,7 +377,7 @@
             try {
               const authRes = await apiFetch("/api/auth/google", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: authRequestHeaders(),
                 body: JSON.stringify({ credential: response.credential }),
               });
               const authData = await authRes.json();

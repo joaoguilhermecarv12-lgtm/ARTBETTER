@@ -52,6 +52,10 @@
     </div>
 
     <div class="nav-right">
+      <div id="apiStatusBadge" class="api-status-badge" data-state="checking" role="status" aria-live="polite" title="Verificando conexão com a API">
+        <span class="api-status-dot" aria-hidden="true"></span>
+        <span id="apiStatusText">Verificando API</span>
+      </div>
       <button type="button" id="themeToggleBtn" class="icon-glass-btn lg-surface" aria-label="Alternar tema" title="Modo Claro / Escuro">
         <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="4"></circle>
@@ -416,13 +420,25 @@
           <input type="text" id="profileName" name="nome" maxlength="60" minlength="2" autocomplete="name" required />
         </label>
         <div class="profile-field">
-          <span>E-mail</span>
-          <input type="text" id="profileEmail" readonly aria-readonly="true" />
+          <span>E-mail da conta · não editável</span>
+          <input type="text" id="profileEmail" readonly aria-readonly="true" title="O e-mail não pode ser alterado nas configurações do perfil." />
         </div>
         <div class="profile-field">
           <span>Telefone</span>
           <input type="text" id="profilePhone" readonly aria-readonly="true" />
         </div>
+        <section class="profile-sessions" aria-labelledby="profileSessionsTitle">
+          <div class="profile-sessions-heading">
+            <div>
+              <h3 id="profileSessionsTitle">Aparelhos conectados</h3>
+              <p>Confira as sessões abertas na sua conta e encerre as que não reconhecer.</p>
+            </div>
+            <span id="profileSessionsCount" class="profile-sessions-count">—</span>
+          </div>
+          <div id="profileSessionsList" class="profile-sessions-list" aria-live="polite">
+            <p class="profile-sessions-empty">Carregando aparelhos…</p>
+          </div>
+        </section>
         <p id="profileFeedback" class="profile-feedback" role="status" aria-live="polite"></p>
         <button type="submit" id="profileSaveBtn" class="btn-primary-glass lg-surface">Salvar alterações</button>
       </form>

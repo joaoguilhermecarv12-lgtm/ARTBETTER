@@ -11,6 +11,15 @@
   let hlsInstance = null;
   let catalogConfigurationError = "";
 
+  function setApiStatus(online, label = online ? "API Online" : "Modo Local") {
+    const badge = document.getElementById("apiStatusBadge");
+    const text = document.getElementById("apiStatusText");
+    if (!badge || !text) return;
+    badge.dataset.state = online ? "online" : "offline";
+    text.textContent = label;
+    badge.title = online ? "Backend acessível" : "Backend indisponível; confira a conexão";
+  }
+
   // ---------------------------------------------------------------------------
   // REFLEXO ESPECULAR LIQUID GLASS SEGUINDO O PONTEIRO (LEVE & 60FPS)
   // ---------------------------------------------------------------------------
@@ -88,12 +97,13 @@
     for (const base of CANDIDATE_APIS) {
       const clean = base.replace(/\/$/, "");
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const timer = setTimeout(() => ctrl.abort(), 30000);
       try {
         const res = await fetch(`${clean}/ping`, { signal: ctrl.signal });
         if (res.ok) {
           activeApiBase = clean;
           localStorage.setItem("artbetter_api_url", clean);
+          setApiStatus(true);
           return clean;
         }
       } catch (_) {
@@ -101,6 +111,7 @@
         clearTimeout(timer);
       }
     }
+    setApiStatus(false);
     return activeApiBase;
   }
 
@@ -114,6 +125,7 @@
       return res;
     } catch (err) {
       clearTimeout(timer);
+      if (err instanceof TypeError || err?.name === "AbortError") setApiStatus(false);
       throw err;
     }
   }
@@ -173,7 +185,12 @@
       logoutButton.className = "logout-mini-btn";
       logoutButton.title = "Sair";
       logoutButton.textContent = "Sair";
-      logoutButton.addEventListener("click", () => {
+      logoutButton.addEventListener("click", async () => {
+        apiFetch("/api/auth/logout", {
+          method: "POST",
+          headers: getAuthHeaders(),
+          keepalive: true,
+        }).catch(() => {});
         localStorage.removeItem("artbetter_token");
         localStorage.removeItem("artbetter_usuario");
         window.location.reload();
@@ -214,6 +231,93 @@
     renderProfileAvatar(usuario);
   }
 
+  function formatSessionDate(timestamp) {
+    const date = new Date(Number(timestamp) * 1000);
+    if (Number.isNaN(date.getTime())) return "Atividade recente";
+    return date.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  }
+
+  async function loadProfileSessions() {
+    const list = document.getElementById("profileSessionsList");
+    const count = document.getElementById("profileSessionsCount");
+    list.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "profile-sessions-empty";
+    loading.textContent = "Carregando aparelhos…";
+    list.appendChild(loading);
+
+    try {
+      const response = await apiFetch("/api/auth/sessoes", { headers: getAuthHeaders() });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.erro || "Não foi possível consultar as sessões.");
+      const sessions = Array.isArray(data.sessoes) ? data.sessoes : [];
+      count.textContent = String(sessions.length);
+      list.replaceChildren();
+
+      if (!sessions.length) {
+        const empty = document.createElement("p");
+        empty.className = "profile-sessions-empty";
+        empty.textContent = "Nenhum aparelho conectado foi encontrado.";
+        list.appendChild(empty);
+        return;
+      }
+
+      sessions.forEach((session) => {
+        const item = document.createElement("article");
+        item.className = "profile-session-item";
+        const details = document.createElement("div");
+        details.className = "profile-session-details";
+        const device = document.createElement("div");
+        device.className = "profile-session-device";
+        device.textContent = session.aparelho || "Dispositivo desconhecido";
+        const meta = document.createElement("p");
+        meta.className = "profile-session-meta";
+        meta.textContent = `Último acesso: ${formatSessionDate(session.ultimo_acesso)}`;
+        details.append(device, meta);
+        item.appendChild(details);
+
+        if (session.atual) {
+          const current = document.createElement("span");
+          current.className = "profile-session-current";
+          current.textContent = "Este aparelho";
+          item.appendChild(current);
+        } else {
+          const revoke = document.createElement("button");
+          revoke.type = "button";
+          revoke.className = "profile-session-revoke";
+          revoke.textContent = "Encerrar";
+          revoke.addEventListener("click", async () => {
+            revoke.disabled = true;
+            revoke.textContent = "Encerrando…";
+            try {
+              const result = await apiFetch(`/api/auth/sessoes/${encodeURIComponent(session.id)}`, {
+                method: "DELETE",
+                headers: getAuthHeaders(),
+              });
+              const resultData = await result.json().catch(() => ({}));
+              if (!result.ok) throw new Error(resultData.erro || "Não foi possível encerrar esta sessão.");
+              showToast("Sessão encerrada neste aparelho.");
+              await loadProfileSessions();
+            } catch (error) {
+              revoke.disabled = false;
+              revoke.textContent = "Encerrar";
+              setProfileFeedback(error.message || "Não foi possível encerrar esta sessão.", "error");
+            }
+          });
+          item.appendChild(revoke);
+        }
+        list.appendChild(item);
+      });
+    } catch (error) {
+      count.textContent = "—";
+      list.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "profile-sessions-empty";
+      message.textContent = error.message || "Não foi possível carregar os aparelhos conectados.";
+      list.appendChild(message);
+    }
+  }
+
   async function openProfileSettings() {
     let usuario = null;
     try {
@@ -226,6 +330,7 @@
     const modal = document.getElementById("profileModal");
     modal.classList.remove("hidden");
     document.getElementById("profileName").focus();
+    loadProfileSessions();
 
     try {
       const response = await apiFetch("/api/auth/perfil", { headers: getAuthHeaders() });
@@ -341,16 +446,26 @@
   let activePlayerGroup = 1;
   let activeServerIdx = 0;
 
+  function accountStorageKey(baseName) {
+    try {
+      const usuario = JSON.parse(localStorage.getItem("artbetter_usuario") || "null");
+      const identity = String(usuario?.id || usuario?.email || usuario?.telefone || "anonimo").trim().toLowerCase();
+      return `${baseName}:${encodeURIComponent(identity)}`;
+    } catch (_) {
+      return `${baseName}:anonimo`;
+    }
+  }
+
   function getLocalList() {
     try {
-      return JSON.parse(localStorage.getItem("artbetter_lista") || "[]");
+      return JSON.parse(localStorage.getItem(accountStorageKey("artbetter_lista")) || "[]");
     } catch (_) {
       return [];
     }
   }
 
   function setLocalList(items) {
-    localStorage.setItem("artbetter_lista", JSON.stringify(items));
+    localStorage.setItem(accountStorageKey("artbetter_lista"), JSON.stringify(items));
   }
 
   function isInList(tmdbId) {
@@ -359,14 +474,14 @@
 
   function getLocalProgress() {
     try {
-      return JSON.parse(localStorage.getItem("artbetter_progresso") || "[]");
+      return JSON.parse(localStorage.getItem(accountStorageKey("artbetter_progresso")) || "[]");
     } catch (_) {
       return [];
     }
   }
 
   function setLocalProgress(items) {
-    localStorage.setItem("artbetter_progresso", JSON.stringify(items));
+    localStorage.setItem(accountStorageKey("artbetter_progresso"), JSON.stringify(items));
   }
 
   function markAsWatched(item) {
@@ -1173,14 +1288,29 @@
     const loader = document.getElementById("playerLoader");
     const loaderText = document.getElementById("playerLoaderText");
     const extBtn = document.getElementById("openExternalBtn");
-    if (extBtn) extBtn.href = stream.url;
+    if (extBtn) {
+      extBtn.href = stream.url;
+      extBtn.textContent = stream.tipo === "externo" ? "Abrir serviço oficial ↗" : "Abrir fora ↗";
+    }
 
     if (loader) loader.classList.remove("loaded");
+    loader?.classList.remove("external");
     if (loaderText) loaderText.textContent = `Conectando a ${stream.nome}...`;
 
     if (hlsInstance) {
       hlsInstance.destroy();
       hlsInstance = null;
+    }
+
+    if (stream.tipo === "externo") {
+      iframe.src = "about:blank";
+      iframe.classList.add("hidden");
+      video.pause();
+      video.removeAttribute("src");
+      video.classList.add("hidden");
+      loader?.classList.add("external");
+      if (loaderText) loaderText.textContent = `${stream.nome} abre no serviço oficial. Use “Abrir serviço oficial” para continuar.`;
+      return;
     }
 
     const isDirectVideo =

@@ -209,6 +209,61 @@ body.modal-open {
   gap: 16px;
 }
 
+.api-status-badge {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+  background: rgba(15, 18, 27, 0.72);
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: color 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+}
+
+.api-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #94a3b8;
+  box-shadow: 0 0 0 3px rgba(148, 163, 184, 0.12);
+}
+
+.api-status-badge[data-state="online"] {
+  border-color: rgba(74, 222, 128, 0.24);
+  background: rgba(20, 83, 45, 0.18);
+  color: #bbf7d0;
+}
+
+.api-status-badge[data-state="online"] .api-status-dot {
+  background: #4ade80;
+  box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.13), 0 0 12px rgba(74, 222, 128, 0.45);
+}
+
+.api-status-badge[data-state="offline"] {
+  border-color: rgba(248, 113, 113, 0.28);
+  background: rgba(127, 29, 29, 0.18);
+  color: #fecaca;
+}
+
+.api-status-badge[data-state="offline"] .api-status-dot {
+  background: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.13), 0 0 12px rgba(248, 113, 113, 0.35);
+}
+
+.api-status-badge[data-state="checking"] .api-status-dot {
+  animation: apiStatusPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes apiStatusPulse {
+  50% { opacity: 0.4; }
+}
+
 .nav-left {
   min-width: 0;
 }
@@ -1474,6 +1529,15 @@ html[data-theme="light"] .row-arrow {
   opacity: 0;
 }
 
+.player-loader.external .loader-ring {
+  display: none;
+}
+
+.player-loader.external {
+  padding: 24px;
+  text-align: center;
+}
+
 .loader-ring {
   width: 38px;
   height: 38px;
@@ -1740,6 +1804,111 @@ html[data-theme="light"] .row-arrow {
   cursor: default;
 }
 
+.profile-sessions {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.profile-sessions-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.profile-sessions-heading h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.98rem;
+}
+
+.profile-sessions-heading p,
+.profile-session-meta,
+.profile-sessions-empty {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.profile-sessions-count {
+  flex: none;
+  padding: 5px 9px;
+  border: 1px solid var(--border-accent);
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.12);
+  color: #ddd6fe;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+
+.profile-sessions-list {
+  display: grid;
+  gap: 8px;
+}
+
+.profile-session-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(8, 10, 16, 0.34);
+}
+
+.profile-session-device {
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.profile-session-current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: #86efac;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.profile-session-current::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+  content: "";
+}
+
+.profile-session-revoke {
+  flex: none;
+  padding: 7px 10px;
+  border: 1px solid rgba(248, 113, 113, 0.28);
+  border-radius: 10px;
+  background: rgba(127, 29, 29, 0.15);
+  color: #fecaca;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.profile-session-revoke:hover:not(:disabled) {
+  border-color: rgba(248, 113, 113, 0.5);
+  background: rgba(127, 29, 29, 0.28);
+}
+
+.profile-session-revoke:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
 .profile-feedback {
   min-height: 20px;
   color: var(--text-muted);
@@ -1882,6 +2051,12 @@ html[data-theme="light"] .row-arrow {
   }
   .profile-avatar-editor {
     flex-direction: column;
+  }
+  .api-status-badge {
+    min-height: 30px;
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 0.68rem;
   }
 }
 

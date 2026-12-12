@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
 
 from flask import Flask, Response, jsonify, request, stream_with_context
@@ -134,6 +135,22 @@ def init_db():
                 )
                 """
             )
+        cur.execute(
+            """
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                device_name TEXT NOT NULL,
+                user_agent TEXT NOT NULL,
+                created_at BIGINT NOT NULL,
+                last_seen_at BIGINT NOT NULL,
+                expires_at BIGINT NOT NULL,
+                revoked_at BIGINT
+            )
+            """
+        )
+        cur.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions (user_id)")
         conn.commit()
     finally:
         conn.close()
@@ -150,17 +167,82 @@ app.register_blueprint(auth_verificacao_bp)
 # ---------------------------------------------------------------------------
 # Tokens de sessão
 # ---------------------------------------------------------------------------
+def nome_aparelho_atual() -> str:
+    requested_name = request.headers.get("X-Device-Name", "").strip()
+    requested_name = re.sub(r"[^\w .+()\-·]", "", requested_name, flags=re.UNICODE)[:80]
+    if requested_name:
+        return requested_name
+
+    user_agent = request.headers.get("User-Agent", "")
+    if "Edg/" in user_agent:
+        browser = "Edge"
+    elif "OPR/" in user_agent:
+        browser = "Opera"
+    elif "Firefox/" in user_agent:
+        browser = "Firefox"
+    elif "Chrome/" in user_agent or "Chromium/" in user_agent:
+        browser = "Chrome"
+    elif "Safari/" in user_agent:
+        browser = "Safari"
+    else:
+        browser = "Navegador"
+
+    if "iPhone" in user_agent or "iPad" in user_agent:
+        platform = "iOS"
+    elif "Android" in user_agent:
+        platform = "Android"
+    elif "Windows" in user_agent:
+        platform = "Windows"
+    elif "Mac OS" in user_agent or "Macintosh" in user_agent:
+        platform = "macOS"
+    elif "Linux" in user_agent:
+        platform = "Linux"
+    else:
+        platform = "dispositivo desconhecido"
+
+    kind = "Celular" if re.search(r"Mobile|Android|iPhone|iPad", user_agent, re.I) else "Computador"
+    return f"{browser} · {platform} ({kind})"
+
+
+def gravar_sessao(token: str, user_id: object, expires_at: int, session_id: str | None = None) -> dict:
+    now = int(time.time())
+    sid = session_id or uuid.uuid4().hex
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    kind, conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO auth_sessions
+                (id, user_id, token_hash, device_name, user_agent, created_at, last_seen_at, expires_at, revoked_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+            """ if kind == "sqlite" else """
+            INSERT INTO auth_sessions
+                (id, user_id, token_hash, device_name, user_agent, created_at, last_seen_at, expires_at, revoked_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL)
+            """,
+            (sid, str(user_id), token_hash, nome_aparelho_atual(), request.headers.get("User-Agent", "")[:500], now, now, expires_at),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"id": sid, "token_hash": token_hash}
+
+
 def gerar_token(usuario: dict) -> str:
+    expires_at = int(time.time()) + 60 * 60 * 24 * 30
     payload = {
         "id": usuario.get("id"),
         "nome": usuario.get("nome"),
         "email": usuario.get("email"),
         "telefone": usuario.get("telefone"),
-        "exp": int(time.time()) + 60 * 60 * 24 * 30,  # 30 dias
+        "exp": expires_at,
     }
     raw = base64.urlsafe_b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
     sig = hmac.new(SECRET_KEY.encode("utf-8"), raw.encode("ascii"), hashlib.sha256).hexdigest()
-    return f"{raw}.{sig}"
+    token = f"{raw}.{sig}"
+    gravar_sessao(token, usuario.get("id"), expires_at)
+    return token
 
 
 def ler_token(token: str) -> dict | None:
@@ -172,20 +254,69 @@ def ler_token(token: str) -> dict | None:
         return None
     try:
         data = json.loads(base64.urlsafe_b64decode(raw.encode("ascii")).decode("utf-8"))
-        if int(data.get("exp", 0)) < int(time.time()):
+        expires_at = int(data.get("exp", 0))
+        if expires_at < int(time.time()) or data.get("id") is None:
             return None
-        return data
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        kind, conn = get_db()
+        try:
+            cur = conn.cursor()
+            ph = "%s" if kind == "postgres" else "?"
+            cur.execute(
+                f"SELECT id, revoked_at FROM auth_sessions WHERE token_hash = {ph}",
+                (token_hash,),
+            )
+            row = cur.fetchone()
+            now = int(time.time())
+            if row:
+                session_id = row["id"] if isinstance(row, sqlite3.Row) else row[0]
+                revoked_at = row["revoked_at"] if isinstance(row, sqlite3.Row) else row[1]
+                if revoked_at is not None:
+                    return None
+                cur.execute(
+                    f"UPDATE auth_sessions SET last_seen_at = {ph} WHERE id = {ph}",
+                    (now, session_id),
+                )
+            else:
+                session_id = uuid.uuid4().hex
+                cur.execute(
+                    """
+                    INSERT INTO auth_sessions
+                        (id, user_id, token_hash, device_name, user_agent, created_at, last_seen_at, expires_at, revoked_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                    """ if kind == "sqlite" else """
+                    INSERT INTO auth_sessions
+                        (id, user_id, token_hash, device_name, user_agent, created_at, last_seen_at, expires_at, revoked_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL)
+                    """,
+                    (
+                        session_id,
+                        str(data["id"]),
+                        token_hash,
+                        nome_aparelho_atual(),
+                        request.headers.get("User-Agent", "")[:500],
+                        now,
+                        now,
+                        expires_at,
+                    ),
+                )
+            conn.commit()
+            data["session_id"] = session_id
+            data["token_hash"] = token_hash
+            return data
+        finally:
+            conn.close()
     except Exception:
         return None
 
 
-def obter_user_key() -> str:
+def obter_user_key() -> str | None:
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Bearer "):
         info = ler_token(auth[7:].strip())
         if info and info.get("id") is not None:
             return f"user:{info['id']}"
-    return "default"
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -420,6 +551,10 @@ def perfil_usuario():
 
         if request.method == "PATCH":
             data = request.get_json(silent=True) or {}
+            submitted_email = str(data.get("email") or "").strip().lower()
+            current_email = str(usuario.get("email") or "").strip().lower()
+            if submitted_email and submitted_email != current_email:
+                return jsonify({"erro": "O e-mail da conta não pode ser alterado nas configurações do perfil."}), 400
             nome = str(data.get("nome") or "").strip()
             if len(nome) < 2 or len(nome) > 60:
                 return jsonify({"erro": "O nome precisa ter entre 2 e 60 caracteres."}), 400
@@ -466,6 +601,99 @@ def perfil_usuario():
             else:
                 usuario = dict(zip(("id", "nome", "email", "telefone", "avatar"), row))
         return jsonify({"usuario": usuario}), 200
+    finally:
+        conn.close()
+
+
+@app.get("/api/auth/sessoes")
+def listar_sessoes_autenticadas():
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+    current = ler_token(token)
+    if not current or current.get("id") is None:
+        return jsonify({"erro": "Sua sessão expirou. Entre novamente."}), 401
+
+    kind, conn = get_db()
+    ph = "%s" if kind == "postgres" else "?"
+    now = int(time.time())
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            f"""
+            SELECT id, device_name, created_at, last_seen_at
+            FROM auth_sessions
+            WHERE user_id = {ph} AND revoked_at IS NULL AND expires_at > {ph}
+            ORDER BY last_seen_at DESC
+            """,
+            (str(current["id"]), now),
+        )
+        sessions = []
+        for row in cur.fetchall():
+            if isinstance(row, sqlite3.Row):
+                sid, device_name, created_at, last_seen_at = (
+                    row["id"], row["device_name"], row["created_at"], row["last_seen_at"]
+                )
+            else:
+                sid, device_name, created_at, last_seen_at = row
+            sessions.append({
+                "id": sid,
+                "aparelho": device_name,
+                "criada_em": int(created_at),
+                "ultimo_acesso": int(last_seen_at),
+                "atual": sid == current.get("session_id"),
+            })
+        return jsonify({"sessoes": sessions, "total": len(sessions)}), 200
+    finally:
+        conn.close()
+
+
+@app.delete("/api/auth/sessoes/<session_id>")
+def encerrar_sessao_autenticada(session_id: str):
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+    current = ler_token(token)
+    if not current or current.get("id") is None:
+        return jsonify({"erro": "Sua sessão expirou. Entre novamente."}), 401
+    if session_id == current.get("session_id"):
+        return jsonify({"erro": "Use o botão Sair para encerrar este aparelho."}), 400
+
+    kind, conn = get_db()
+    ph = "%s" if kind == "postgres" else "?"
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            f"""
+            UPDATE auth_sessions SET revoked_at = {ph}
+            WHERE id = {ph} AND user_id = {ph} AND revoked_at IS NULL
+            """,
+            (int(time.time()), session_id, str(current["id"])),
+        )
+        if cur.rowcount < 1:
+            return jsonify({"erro": "Aparelho não encontrado ou sessão já encerrada."}), 404
+        conn.commit()
+        return jsonify({"ok": True}), 200
+    finally:
+        conn.close()
+
+
+@app.post("/api/auth/logout")
+def logout_usuario():
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:].strip() if authorization.startswith("Bearer ") else ""
+    current = ler_token(token)
+    if not current or not current.get("session_id"):
+        return jsonify({"erro": "Sua sessão já foi encerrada."}), 401
+
+    kind, conn = get_db()
+    ph = "%s" if kind == "postgres" else "?"
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            f"UPDATE auth_sessions SET revoked_at = {ph} WHERE id = {ph} AND user_id = {ph} AND revoked_at IS NULL",
+            (int(time.time()), current["session_id"], str(current["id"])),
+        )
+        conn.commit()
+        return jsonify({"ok": True}), 200
     finally:
         conn.close()
 
@@ -652,7 +880,9 @@ def _fetch_stremio_streams(base_url: str, media_type: str, video_id: str, player
 
     out = []
     for st in data.get("streams") or []:
-        url = (st.get("url") or st.get("externalUrl") or "").strip()
+        direct_url = (st.get("url") or "").strip()
+        external_url = (st.get("externalUrl") or "").strip()
+        url = direct_url or external_url
         # Ignora streams puramente P2P (torrent/infoHash sem URL HTTP/HTTPS),
         # pois navegadores web nao reproduzem BitTorrent direto e marcam como FALHOU.
         if not url or not url.startswith(("http://", "https://")):
@@ -660,7 +890,7 @@ def _fetch_stremio_streams(base_url: str, media_type: str, video_id: str, player
         title = st.get("title") or st.get("description") or st.get("name") or f"Player {player_num}"
         nome = st.get("name") or f"Player {player_num}"
         is_hls = ".m3u8" in url.lower()
-        tipo = "hls" if is_hls else "direto"
+        tipo = "externo" if external_url and not direct_url else "hls" if is_hls else "direto"
         out.append({
             "nome": nome,
             "titulo": title.replace("\n", " · "),
@@ -690,8 +920,8 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     video_id = imdb_id if media_type == "movie" else (f"{imdb_id}:{temporada}:{episodio}" if imdb_id else "")
     streams: list[dict] = []
 
-    p1_url = os.environ.get("PLAYER1_ADDON_URL") or os.environ.get("PT_ADDON_URL") or "https://webstreamr.hayd.uk/manifest.json"
-    p2_url = os.environ.get("PLAYER2_ADDON_URL") or os.environ.get("ADDON_URL") or ""
+    p1_url = os.environ.get("PLAYER1_ADDON_URL") or os.environ.get("PT_ADDON_URL") or "https://archive-addon.onrender.com/manifest.json"
+    p2_url = os.environ.get("PLAYER2_ADDON_URL") or os.environ.get("ADDON_URL") or "https://watchhub.strem.io/manifest.json"
     p3_url = os.environ.get("PLAYER3_ADDON_URL") or ""
 
     tid_q = urllib.parse.quote(tmdb_id)
@@ -1045,6 +1275,8 @@ def proxy_stream():
 @app.get("/api/lista")
 def listar_favoritos():
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para acessar Minha Lista."}), 401
     kind, conn = get_db()
     ph = "%s" if kind == "postgres" else "?"
     try:
@@ -1074,6 +1306,8 @@ def salvar_favorito():
         return jsonify({"erro": "tmdb_id obrigatório."}), 400
 
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para salvar em Minha Lista."}), 401
     payload_str = json.dumps({**body, "tmdb_id": tmdb_id, "media_type": media_type}, ensure_ascii=False)
     kind, conn = get_db()
     try:
@@ -1110,6 +1344,8 @@ def remover_favorito(tmdb_id: str | None = None):
         return jsonify({"erro": "tmdb_id obrigatório."}), 400
 
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para alterar Minha Lista."}), 401
     kind, conn = get_db()
     ph = "%s" if kind == "postgres" else "?"
     try:
@@ -1130,6 +1366,8 @@ def remover_favorito(tmdb_id: str | None = None):
 @app.get("/api/progresso")
 def listar_progresso():
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para acessar seu progresso."}), 401
     kind, conn = get_db()
     ph = "%s" if kind == "postgres" else "?"
     try:
@@ -1162,6 +1400,8 @@ def salvar_progresso():
     payload = {**body, "tmdb_id": tmdb_id, "media_type": media_type, "atualizado_em": atualizado_em}
     payload_str = json.dumps(payload, ensure_ascii=False)
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para salvar seu progresso."}), 401
 
     kind, conn = get_db()
     try:
@@ -1200,6 +1440,8 @@ def remover_progresso(tmdb_id: str | None = None):
         return jsonify({"erro": "tmdb_id obrigatório."}), 400
 
     user_key = obter_user_key()
+    if not user_key:
+        return jsonify({"erro": "Entre na sua conta para alterar seu progresso."}), 401
     kind, conn = get_db()
     ph = "%s" if kind == "postgres" else "?"
     try:
