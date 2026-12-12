@@ -6,10 +6,9 @@ Streaming pessoal de animes e desenhos em PT-BR.
 - `backend/`: Flask. Deploy no Render com Root Directory `backend` e start `gunicorn app:app`.
 
 Variáveis do backend:
-- `TMDB_KEY` ou `TMDB_READ_TOKEN` (configure no Render; credenciais TMDB não ficam no frontend)
+- `TMDB_READ_TOKEN` (obrigatória para catálogo, busca e detalhes; configure em Environment no serviço do Render, nunca no frontend) ou `TMDB_KEY`
 - `ADDON_URL`, `PLAYER1_ADDON_URL`, `PLAYER2_ADDON_URL`, `CONSUMET_API_URL`
 - `DATABASE_URL` (PostgreSQL Neon)
-- `SECRET_KEY`
 - `GOOGLE_CLIENT_ID`
 - `SECRET_KEY` (obrigatória para assinar sessões e códigos OTP)
 - Validação real de Gmail/e-mail por código de 6 dígitos (OTP):

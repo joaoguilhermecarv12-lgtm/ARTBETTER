@@ -1,8 +1,7 @@
 (() => {
+  const API_URL = "https://artbetter.onrender.com";
   const CANDIDATE_APIS = [
-    localStorage.getItem("artbetter_api_url"),
-    "https://artbetter-backend.onrender.com",
-    "https://artbetter.onrender.com",
+    API_URL,
     window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
       ? "http://localhost:5000"
       : null,
@@ -10,6 +9,7 @@
 
   let activeApiBase = CANDIDATE_APIS[0];
   let hlsInstance = null;
+  let catalogConfigurationError = "";
 
   // ---------------------------------------------------------------------------
   // REFLEXO ESPECULAR LIQUID GLASS SEGUINDO O PONTEIRO (LEVE & 60FPS)
@@ -640,7 +640,12 @@
       try {
         const response = await apiFetch(`/api/catalogo?${query}`);
         const data = await response.json().catch(() => []);
-        if (!response.ok) continue;
+        if (!response.ok) {
+          if (data?.codigo === "TMDB_CREDENTIALS_MISSING") {
+            catalogConfigurationError = "Configure TMDB_READ_TOKEN ou TMDB_KEY nas variáveis de ambiente do serviço backend no Render.";
+          }
+          continue;
+        }
         const items = Array.isArray(data)
           ? data
           : data?.results || data?.items || data?.animes || data?.desenhos || [];
@@ -763,7 +768,12 @@
     try {
       const response = await apiFetch(`/api/detalhes/${item.media_type}/${item.tmdb_id}`);
       const detailData = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(detailData.erro || "Não foi possível carregar os detalhes.");
+      if (!response.ok) {
+        if (detailData.codigo === "TMDB_CREDENTIALS_MISSING") {
+          throw new Error("Configure TMDB_READ_TOKEN ou TMDB_KEY nas variáveis de ambiente do backend no Render.");
+        }
+        throw new Error(detailData.erro || "Não foi possível carregar os detalhes.");
+      }
 
       currentDetail = { ...currentDetail, ...detailData };
       document.getElementById("modalSynopsis").textContent = currentDetail.sinopse;
@@ -1586,7 +1596,7 @@
     renderCards(document.getElementById("acclaimedRow"), acclaimed);
     renderCards(document.getElementById("franchisesRow"), franchises);
     if (!catalogPool.length) {
-      showToast("Catálogo indisponível. Confira TMDB_KEY ou TMDB_READ_TOKEN no backend.");
+      showToast(catalogConfigurationError || "Catálogo indisponível. Verifique a conexão com o backend e as credenciais do TMDB.");
     }
     await loadContinueWatching();
   })();

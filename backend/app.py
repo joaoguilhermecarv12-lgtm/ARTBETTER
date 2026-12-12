@@ -487,6 +487,16 @@ def tmdb_get(path: str, params: dict | None = None) -> dict:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def resposta_tmdb_nao_configurado(exc: RuntimeError):
+    if "Configure TMDB_READ_TOKEN ou TMDB_KEY" not in str(exc):
+        return None
+    return jsonify({
+        "erro": "TMDB não configurado no backend.",
+        "detalhe": str(exc),
+        "codigo": "TMDB_CREDENTIALS_MISSING",
+    }), 503
+
+
 def tmdb_mapear(item: dict, forced_cat: str | None = None) -> dict:
     media_type = item.get("media_type") or ("movie" if item.get("title") and not item.get("name") else "tv")
     titulo = item.get("title") or item.get("name") or item.get("original_title") or item.get("original_name") or ""
@@ -571,6 +581,11 @@ def api_catalogo():
                 seen.add(key)
                 items.append(mapped)
         return jsonify(items), 200
+    except RuntimeError as exc:
+        configured_error = resposta_tmdb_nao_configurado(exc)
+        if configured_error:
+            return configured_error
+        return jsonify({"erro": "Falha ao consultar catálogo TMDB.", "detalhe": str(exc)}), 502
     except Exception as exc:
         return jsonify({"erro": "Falha ao consultar catálogo TMDB.", "detalhe": str(exc)}), 502
 
@@ -608,6 +623,11 @@ def api_detalhes(tmdb_id: str, media_type: str | None = None):
             "runtime": runtime,
             "temporadas": seasons,
         }), 200
+    except RuntimeError as exc:
+        configured_error = resposta_tmdb_nao_configurado(exc)
+        if configured_error:
+            return configured_error
+        return jsonify({"erro": "Não foi possível carregar os detalhes.", "detalhe": str(exc)}), 502
     except Exception as exc:
         return jsonify({"erro": "Não foi possível carregar os detalhes.", "detalhe": str(exc)}), 502
 
