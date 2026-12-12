@@ -549,22 +549,20 @@ def _fetch_stremio_streams(base_url: str, media_type: str, video_id: str, player
 
     out = []
     for st in data.get("streams") or []:
-        url = st.get("url") or st.get("externalUrl")
-        info_hash = st.get("infoHash")
-        if not url and not info_hash:
+        url = (st.get("url") or st.get("externalUrl") or "").strip()
+        # Ignora streams puramente P2P (torrent/infoHash sem URL HTTP/HTTPS),
+        # pois navegadores web nao reproduzem BitTorrent direto e marcam como FALHOU.
+        if not url or not url.startswith(("http://", "https://")):
             continue
         title = st.get("title") or st.get("description") or st.get("name") or f"Player {player_num}"
         nome = st.get("name") or f"Player {player_num}"
-        is_p2p = bool(info_hash) and not url
-        is_hls = bool(url and ".m3u8" in url.lower())
-        tipo = "p2p" if is_p2p else "hls" if is_hls else "direto"
+        is_hls = ".m3u8" in url.lower()
+        tipo = "hls" if is_hls else "direto"
         out.append({
             "nome": nome,
             "titulo": title.replace("\n", " · "),
             "descricao": st.get("description") or nome,
-            "url": url or "",
-            "infoHash": info_hash,
-            "fileIdx": st.get("fileIdx", 0),
+            "url": url,
             "player": player_num,
             "tipo": tipo,
             "qualidade": "1080p" if "1080" in title else "720p" if "720" in title else "HD",
@@ -672,10 +670,20 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
     # --- PLAYER 3: Alternativo / Backup (HTTPS) ---
     if media_type == "movie":
         streams.append({
-            "nome": "Player 3 · Embed.su",
+            "nome": "Player 3 · VidLink HD",
             "titulo": f"{titulo or 'Filme'} · Multi-Servidor",
-            "descricao": "Servidor Alternativo",
-            "url": f"https://embed.su/embed/movie/{urllib.parse.quote(tmdb_id)}",
+            "descricao": "Servidor Alternativo HTTPS",
+            "url": f"https://vidlink.pro/movie/{urllib.parse.quote(tmdb_id)}?primaryColor=8b5cf6&autoplay=true",
+            "player": 3,
+            "tipo": "embed",
+            "qualidade": "HD",
+            "idioma": "Legendado",
+        })
+        streams.append({
+            "nome": "Player 3 · VidSrc XYZ",
+            "titulo": f"{titulo or 'Filme'} · Alternativo 2",
+            "descricao": "Servidor Alternativo HTTPS",
+            "url": f"https://vidsrc.xyz/embed/movie/{urllib.parse.quote(tmdb_id)}",
             "player": 3,
             "tipo": "embed",
             "qualidade": "HD",
@@ -691,12 +699,33 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
             "qualidade": "HD",
             "idioma": "Legendado",
         })
+        if imdb_id:
+            streams.append({
+                "nome": "Player 3 · MultiEmbed",
+                "titulo": f"{titulo or 'Filme'} · Backup 2",
+                "descricao": "Servidor Backup 2",
+                "url": f"https://multiembed.mov/?video_id={urllib.parse.quote(imdb_id)}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            })
     else:
         streams.append({
-            "nome": "Player 3 · Embed.su",
+            "nome": "Player 3 · VidLink HD",
             "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
-            "descricao": "Servidor Alternativo",
-            "url": f"https://embed.su/embed/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
+            "descricao": "Servidor Alternativo HTTPS",
+            "url": f"https://vidlink.pro/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}?primaryColor=8b5cf6&autoplay=true",
+            "player": 3,
+            "tipo": "embed",
+            "qualidade": "HD",
+            "idioma": "Legendado",
+        })
+        streams.append({
+            "nome": "Player 3 · VidSrc XYZ",
+            "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+            "descricao": "Servidor Alternativo HTTPS",
+            "url": f"https://vidsrc.xyz/embed/tv/{urllib.parse.quote(tmdb_id)}/{temporada}/{episodio}",
             "player": 3,
             "tipo": "embed",
             "qualidade": "HD",
@@ -712,6 +741,17 @@ def api_assistir(tmdb_id: str, temporada: int, episodio: int):
             "qualidade": "HD",
             "idioma": "Legendado",
         })
+        if imdb_id:
+            streams.append({
+                "nome": "Player 3 · MultiEmbed",
+                "titulo": f"{titulo or 'Episódio'} · T{temporada}:E{episodio:02d}",
+                "descricao": "Servidor Backup 2",
+                "url": f"https://multiembed.mov/?video_id={urllib.parse.quote(imdb_id)}&s={temporada}&e={episodio}",
+                "player": 3,
+                "tipo": "embed",
+                "qualidade": "HD",
+                "idioma": "Legendado",
+            })
 
     if video_id:
         streams.extend(_fetch_stremio_streams(p3_url, media_type, video_id, 3))
