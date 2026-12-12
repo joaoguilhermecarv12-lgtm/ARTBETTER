@@ -354,3 +354,13 @@ input::placeholder {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- Mostrar / ocultar senha ---------- */
+.pw-field{position:relative}
+.pw-field input{padding-right:50px}
+.pw-toggle{position:absolute;top:50%;right:8px;width:34px;height:34px;display:grid;place-items:center;border-radius:8px;background:transparent;color:var(--login-muted);transform:translateY(-50%);transition:color 160ms ease,background 160ms ease}
+.pw-toggle:hover{background:rgba(255,255,255,.08);color:#fff}
+.pw-toggle svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.pw-toggle .eye-off{display:none}
+.pw-toggle[aria-pressed="true"] .eye-open{display:none}
+.pw-toggle[aria-pressed="true"] .eye-off{display:block}

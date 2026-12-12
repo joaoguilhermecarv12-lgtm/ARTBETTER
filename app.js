@@ -762,59 +762,26 @@ function renderEps() {
     .join("");
 }
 
+const EMBEDS = [
+  { nome: "Servidor 1 · VidSrc", tv: (id, s, e) => `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}`, movie: (id) => `https://vidsrc.cc/v2/embed/movie/${id}`, idioma: "Legendado" },
+  { nome: "Servidor 2 · VidSrc (legenda PT)", tv: (id, s, e) => `https://vidsrc.xyz/embed/tv?tmdb=${id}&season=${s}&episode=${e}&ds_lang=pt`, movie: (id) => `https://vidsrc.xyz/embed/movie?tmdb=${id}&ds_lang=pt`, idioma: "Legendado" },
+  { nome: "Servidor 3 · Embed.su", tv: (id, s, e) => `https://embed.su/embed/tv/${id}/${s}/${e}`, movie: (id) => `https://embed.su/embed/movie/${id}`, idioma: "Legendado" },
+  { nome: "Servidor 4 · AutoEmbed", tv: (id, s, e) => `https://autoembed.co/tv/tmdb/${id}-${s}-${e}`, movie: (id) => `https://autoembed.co/movie/tmdb/${id}`, idioma: "Legendado" },
+];
+
 function buildFallbackStreams(item, t, e) {
-  const mediaType = item.media_type === "movie" ? "movie" : "tv";
-  const tmdbId = encodeURIComponent(String(item.tmdb_id));
-  const imdbId = item.imdb_id ? encodeURIComponent(String(item.imdb_id)) : "";
-  const fallbacks = [];
-  if (mediaType === "movie") {
-    fallbacks.push({
-      nome: "Player 2 · VidSrc HD",
-      titulo: `${item.titulo} · Filme Completo`,
-      descricao: "Servidor Embed",
-      url: `https://vidsrc.cc/v2/embed/movie/${tmdbId}`,
-      player: 2,
-      tipo: "embed",
-      qualidade: "HD",
-      idioma: "Legendado",
-    });
-    if (imdbId) {
-      fallbacks.push({
-        nome: "Player 2 · MultiEmbed",
-        titulo: `${item.titulo} · MultiEmbed`,
-        descricao: "Servidor Embed Alternativo",
-        url: `https://multiembed.mov/?video_id=${imdbId}`,
-        player: 2,
-        tipo: "embed",
-        qualidade: "HD",
-        idioma: "Legendado",
-      });
-    }
-  } else {
-    fallbacks.push({
-      nome: "Player 2 · VidSrc HD",
-      titulo: `${item.titulo} · T${t}:E${pad2(e)}`,
-      descricao: "Servidor Embed",
-      url: `https://vidsrc.cc/v2/embed/tv/${tmdbId}/${t}/${e}`,
-      player: 2,
-      tipo: "embed",
-      qualidade: "HD",
-      idioma: "Legendado",
-    });
-    if (imdbId) {
-      fallbacks.push({
-        nome: "Player 2 · MultiEmbed",
-        titulo: `${item.titulo} · T${t}:E${pad2(e)}`,
-        descricao: "Servidor Embed Alternativo",
-        url: `https://multiembed.mov/?video_id=${imdbId}&s=${t}&e=${e}`,
-        player: 2,
-        tipo: "embed",
-        qualidade: "HD",
-        idioma: "Legendado",
-      });
-    }
-  }
-  return fallbacks;
+  const filme = item.media_type === "movie";
+  const id = encodeURIComponent(String(item.tmdb_id));
+  return EMBEDS.map((em) => ({
+    nome: em.nome,
+    titulo: filme ? `${item.titulo} · Filme Completo` : `${item.titulo} · T${t}:E${pad2(e)}`,
+    descricao: "Embed HTTPS sem pop-ups",
+    url: filme ? em.movie(id) : em.tv(id, t, e),
+    player: 2,
+    tipo: "embed",
+    qualidade: "HD",
+    idioma: em.idioma,
+  }));
 }
 
 async function playEpisode(t, e, autoPlay = true) {
@@ -827,6 +794,9 @@ async function playEpisode(t, e, autoPlay = true) {
   stopMedia();
   if (autoPlay) save("inicio");
   sources = [];
+  statusFonte = {};
+  fonteAtual = -1;
+  setHint("");
   $("#m-sources").innerHTML = "";
   $("#m-status").textContent = "Buscando fontes...";
 
@@ -840,23 +810,18 @@ async function playEpisode(t, e, autoPlay = true) {
     } catch {}
   }
 
-  let backendStreams = [];
-  try {
-    const query = new URLSearchParams({
-      type: targetItem.media_type || "tv",
-      titulo: targetItem.titulo || "",
-    });
-    if (targetItem.imdb_id) query.set("imdb_id", targetItem.imdb_id);
-    const response = await fetchBackend(
-      `/api/assistir/${encodeURIComponent(targetItem.tmdb_id)}/${t}/${e}?${query.toString()}`,
-      {},
-      { timeoutMs: 18000, reportNetworkFailure: false }
-    );
-    if (response.ok) {
+  const query = new URLSearchParams({ type: targetItem.media_type || "tv", titulo: targetItem.titulo || "" });
+  if (targetItem.imdb_id) query.set("imdb_id", targetItem.imdb_id);
+  const buscar = async (rota) => {
+    try {
+      const response = await fetchBackend(`${rota}/${encodeURIComponent(targetItem.tmdb_id)}/${t}/${e}?${query.toString()}`, {}, { timeoutMs: 18000, reportNetworkFailure: false });
+      if (!response.ok) return [];
       const r = await response.json();
-      if (Array.isArray(r?.streams)) backendStreams = r.streams;
-    }
-  } catch {}
+      return Array.isArray(r?.streams) ? r.streams : [];
+    } catch { return []; }
+  };
+  const [streamsAssistir, streamsFontes] = await Promise.all([buscar("/api/assistir"), buscar("/api/fontes")]);
+  const backendStreams = [...streamsAssistir, ...streamsFontes];
 
   if (cur !== targetItem) return;
 
@@ -883,28 +848,59 @@ function idiomaFonte(stream) {
   return /pt[- ]?br|dubl\w*|dual|\bpor\b|portugu[eã]s/.test(texto) ? "Dublado" : "Legendado";
 }
 
+/* ---------- Servidores, proxy HTTPS e fallback automático ---------- */
+const SANDBOX_EMBED = "allow-scripts allow-same-origin allow-forms allow-presentation";
+let playToken = 0, videoFalha = null, fonteAtual = -1, statusFonte = {}, timerFonte = null;
+
+const ehP2P = (s) => s.tipo === "p2p" || Boolean(s.infoHash);
+const ehEmbed = (s) => {
+  if (ehP2P(s)) return false;
+  const url = String(s.url || "");
+  const direto = s.tipo === "hls" || s.tipo === "mp4" || s.tipo === "direto" || /\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(url);
+  return s.tipo === "embed" || Number(s.player) === 2 || !direto;
+};
+const tipoFonte = (s) => (ehP2P(s) ? "P2P" : ehEmbed(s) ? "EMBED" : "DIRETO");
+const prioridadeFonte = (s) => (ehP2P(s) ? 2 : ehEmbed(s) ? 1 : 0);
+
 const visiveis = () =>
   sources.map((s, i) => ({ s, i }))
     .filter((x) => filtro === "todos" || idiomaFonte(x.s) === filtro)
-    .sort((a, b) => (a.s.tipo === "p2p") - (b.s.tipo === "p2p"));
+    .sort((a, b) => prioridadeFonte(a.s) - prioridadeFonte(b.s)
+      || (idiomaFonte(a.s) === "Dublado" ? 0 : 1) - (idiomaFonte(b.s) === "Dublado" ? 0 : 1));
+
+function pintarFontes() {
+  const v = visiveis();
+  const grupos = [["Dublado", "Dublado (PT-BR)"], ["Legendado", "Legendado"]];
+  $("#m-sources").innerHTML = grupos.map(([chave, titulo]) => {
+    const itens = v.filter((x) => idiomaFonte(x.s) === chave);
+    if (!itens.length) return "";
+    return `<div class="src-group"><h4>${titulo} <small>${itens.length} servidor(es)</small></h4>${itens.map(({ s, i }) => {
+      const st = statusFonte[i] || "";
+      const rotulo = { ok: "TOCANDO", tentando: "TENTANDO…", falhou: "FALHOU" }[st] || "";
+      return `<button type="button" class="src${i === fonteAtual ? " active" : ""}${st ? ` st-${st}` : ""}" data-src="${i}">
+        <span class="badge ${ehP2P(s) ? "" : "sim"}">${tipoFonte(s)}</span>
+        <span class="badge">${esc(s.qualidade || "HD")}</span>
+        <span class="txt">${esc(s.nome || s.titulo || s.descricao || "Fonte de vídeo")}</span>
+        ${rotulo ? `<span class="badge src-state">${rotulo}</span>` : ""}
+      </button>`;
+    }).join("")}</div>`;
+  }).join("");
+}
 
 function renderSources(auto) {
   $$("#m-filters .chip").forEach((c) => c.classList.toggle("active", c.dataset.f === filtro));
   const v = visiveis();
   $("#m-status").textContent = v.length
-    ? `${v.length} fonte(s) para ${cur?.media_type === "movie" ? "Filme" : `T${now.t} E${String(now.e).padStart(2, "0")}`}`
+    ? `${v.length} servidor(es) para ${cur?.media_type === "movie" ? "Filme" : `T${now.t} E${String(now.e).padStart(2, "0")}`}`
     : "Nenhuma fonte encontrada com este filtro.";
-  $("#m-sources").innerHTML = v.map(({ s, i }) => `
-    <button class="src" data-src="${i}">
-      <span class="badge ${s.tipo === "p2p" ? "" : "sim"}">${s.tipo === "p2p" ? "P2P" : s.tipo === "embed" || Number(s.player) === 2 ? "EMBED" : "DIRETO"}</span>
-      <span class="badge">${esc(idiomaFonte(s).toUpperCase())}</span>
-      <span class="badge">${esc(s.qualidade || "HD")}</span>
-      <span class="txt">${esc(s.titulo || s.nome || s.descricao || "Fonte de vídeo")}</span>
-    </button>`).join("");
+  pintarFontes();
   if (auto && v.length) playSource(v[0].i);
 }
 
 function stopMedia() {
+  playToken++;
+  clearTimeout(timerFonte);
+  videoFalha = null;
   if (hls) { hls.destroy(); hls = null; }
   const embedFrame = playerStage.querySelector("iframe[data-embed-player]");
   if (embedFrame) {
@@ -917,51 +913,114 @@ function stopMedia() {
   video.load();
 }
 
-function playSource(i) {
-  const s = sources[i];
-  if (!s) return;
-  $$(".src").forEach((b) => b.classList.toggle("active", Number(b.dataset.src) === i));
-  stopMedia();
-  setHint("");
-  epLabel("Assistindo");
-
-  const url = String(s.url || "");
-  const isP2P = s.tipo === "p2p" || Boolean(s.infoHash);
-  const isHls = s.tipo === "hls" || /\.m3u8(\?|$)/i.test(url);
-  const isDirectVideo = s.tipo === "mp4" || s.tipo === "direto" || /\.(mp4|mkv|webm)(\?|$)/i.test(url);
-  const isEmbed = s.tipo === "embed" || Number(s.player) === 2 || (!isP2P && !isHls && !isDirectVideo);
-
-  if (isEmbed) {
-    video.hidden = true;
-    const frame = document.createElement("iframe");
-    frame.dataset.embedPlayer = "true";
-    frame.src = url;
-    frame.title = s.nome || s.titulo || "Player 2";
-    frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
-    frame.allowFullscreen = true;
-    frame.setAttribute("allowfullscreen", "");
-    frame.referrerPolicy = "no-referrer";
-    frame.style.cssText = "display:block;width:100%;height:100%;min-height:240px;aspect-ratio:16/9;border:0;background:#000";
-    playerStage.appendChild(frame);
+function proximaFonte(motivo) {
+  clearTimeout(timerFonte);
+  const idiomaAtual = fonteAtual >= 0 && sources[fonteAtual] ? idiomaFonte(sources[fonteAtual]) : null;
+  if (fonteAtual >= 0) statusFonte[fonteAtual] = "falhou";
+  const fila = visiveis().map((x) => x.i).filter((i) => statusFonte[i] !== "falhou" && i !== fonteAtual);
+  const mesmo = fila.filter((i) => idiomaFonte(sources[i]) === idiomaAtual);
+  const prox = (mesmo.length ? mesmo : fila)[0];
+  if (prox == null) {
+    stopMedia();
+    pintarFontes();
+    setHint(`${motivo} Nenhum outro servidor neste filtro: escolha “Todas”, outro idioma ou outro episódio.`);
     return;
   }
+  playSource(prox, { hint: `${motivo} Tentando o próximo servidor…` });
+}
 
-  if (isHls) {
-    if (window.Hls && Hls.isSupported()) {
-      hls = new Hls();
-      hls.loadSource(url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) setHint("Não foi possível carregar esta fonte. Tente outra."); });
-    } else {
-      video.src = url;
+async function urlViaProxy(s) {
+  if (s.proxy_url) return /^https?:/i.test(s.proxy_url) ? s.proxy_url : API_URL + s.proxy_url;
+  try {
+    const r = await fetchBackend(`/api/proxy-sign?url=${encodeURIComponent(s.url)}`, { headers: { Authorization: `Bearer ${localStorage.getItem("ab_token") || ""}` } }, { timeoutMs: 15000, reportNetworkFailure: false });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d.proxy_url ? API_URL + d.proxy_url : null;
+  } catch { return null; }
+}
+
+function montarEmbed(s, i, token) {
+  video.hidden = true;
+  const frame = document.createElement("iframe");
+  frame.dataset.embedPlayer = "true";
+  frame.title = s.nome || s.titulo || "Player";
+  frame.setAttribute("sandbox", SANDBOX_EMBED);
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+  frame.allowFullscreen = true;
+  frame.style.cssText = "display:block;width:100%;height:100%;min-height:240px;aspect-ratio:16/9;border:0;background:#000";
+  frame.addEventListener("load", () => {
+    if (token !== playToken) return;
+    clearTimeout(timerFonte);
+    statusFonte[i] = "ok";
+    pintarFontes();
+  });
+  frame.src = s.url;
+  playerStage.appendChild(frame);
+  timerFonte = setTimeout(() => { if (token === playToken && statusFonte[i] === "tentando") proximaFonte("O servidor não respondeu."); }, 15000);
+}
+
+function tocarDireto(s, alvo, i, token, viaProxy) {
+  let tratado = false;
+  const falhar = (motivo) => {
+    if (tratado || token !== playToken) return;
+    tratado = true;
+    if (!viaProxy && !s.jaTentouProxy) {
+      s.jaTentouProxy = true;
+      playSource(i, { viaProxy: true, hint: "Tentando esta fonte via proxy HTTPS…" });
+      return;
     }
-  } else if (isP2P) {
+    proximaFonte(motivo);
+  };
+  videoFalha = falhar;
+  const hls_ = /\.m3u8(\?|$)/i.test(String(s.url || "")) || s.tipo === "hls";
+  if (hls_ && window.Hls && Hls.isSupported()) {
+    hls = new Hls();
+    hls.loadSource(alvo);
+    hls.attachMedia(video);
+    hls.on(Hls.Events.ERROR, (_, d) => { if (d.fatal) falhar("Falha ao carregar o stream."); });
+  } else {
+    video.src = alvo;
+  }
+  timerFonte = setTimeout(() => falhar("Esta fonte demorou demais para responder."), 20000);
+  video.play().catch(() => {});
+}
+
+async function playSource(i, opts = {}) {
+  const s = sources[i];
+  if (!s) return;
+  stopMedia();
+  const token = ++playToken;
+  fonteAtual = i;
+  statusFonte[i] = "tentando";
+  pintarFontes();
+  setHint(opts.hint || "");
+  epLabel("Assistindo");
+
+  if (ehEmbed(s)) {
+    if (!opts.hint) setHint("Embed de terceiros: pop-ups e redirecionamentos estão bloqueados. Se não iniciar, use “Próximo servidor”.");
+    montarEmbed(s, i, token);
+    return;
+  }
+  if (ehP2P(s)) {
+    let tratado = false;
+    videoFalha = (m) => { if (!tratado && token === playToken) { tratado = true; proximaFonte(m); } };
     video.src = `http://127.0.0.1:11470/${s.infoHash}/${s.fileIdx ?? 0}`;
     setHint("Fonte P2P: mantenha o Stremio Desktop aberto neste computador para reproduzir.");
-  } else {
-    video.src = url;
+    timerFonte = setTimeout(() => videoFalha("Stremio Desktop não respondeu."), 20000);
+    video.play().catch(() => {});
+    return;
   }
-  video.play().catch(() => {});
+  let alvo = String(s.url || "");
+  const precisaProxy = location.protocol === "https:" && /^http:\/\//i.test(alvo);
+  const viaProxy = precisaProxy || Boolean(opts.viaProxy);
+  if (viaProxy) {
+    alvo = await urlViaProxy(s);
+    if (token !== playToken) return;
+    if (!alvo) { proximaFonte("Não foi possível converter esta fonte para HTTPS."); return; }
+  }
+  tocarDireto(s, alvo, i, token, viaProxy);
+  if (viaProxy && !opts.hint) setHint("Reproduzindo via proxy HTTPS do ARTBETTER.");
 }
 
 function save(modo) {
@@ -995,9 +1054,20 @@ video.addEventListener("loadedmetadata", () => {
 video.addEventListener("timeupdate", () => { if (Date.now() - lastSave > 5000) { lastSave = Date.now(); save(); } });
 video.addEventListener("pause", () => save());
 video.addEventListener("ended", () => save(true));
-video.addEventListener("error", () => {
+video.addEventListener("playing", () => {
   if (!video.getAttribute("src")) return;
-  setHint(video.src.startsWith("http://127.0.0.1") ? "Stremio Desktop não encontrado. Abra o aplicativo e tente novamente." : "Erro ao reproduzir esta fonte. Tente outra.");
+  clearTimeout(timerFonte);
+  if (fonteAtual >= 0 && statusFonte[fonteAtual] !== "ok") { statusFonte[fonteAtual] = "ok"; pintarFontes(); }
+});
+video.addEventListener("loadeddata", () => clearTimeout(timerFonte));
+video.addEventListener("error", () => {
+  if (!video.getAttribute("src") || typeof videoFalha !== "function") return;
+  videoFalha(video.src.startsWith("http://127.0.0.1") ? "Stremio Desktop não encontrado. Abra o aplicativo." : "Erro ao reproduzir esta fonte.");
+});
+$("#m-next-source").addEventListener("click", () => {
+  if (!sources.length) return;
+  if (fonteAtual < 0) return renderSources(true);
+  proximaFonte("Você pulou para o próximo servidor.");
 });
 
 async function closeModal() {

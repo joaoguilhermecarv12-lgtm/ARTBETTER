@@ -31,7 +31,13 @@
         <input id="nome" name="nome" type="text" placeholder="Seu nome" autocomplete="name" hidden>
         <input id="email" name="email" type="email" placeholder="Seu Gmail ou e-mail válido" autocomplete="email" required>
         <input id="telefone" name="telefone" type="tel" inputmode="tel" placeholder="Telefone internacional (+5511999999999)" autocomplete="tel" hidden>
-        <input id="senha" name="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
+        <div class="pw-field">
+          <input id="senha" name="senha" type="password" placeholder="Senha" autocomplete="current-password" required>
+          <button type="button" class="pw-toggle" id="pw-toggle" aria-label="Mostrar senha" aria-pressed="false">
+            <svg class="eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg class="eye-off" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 4.2-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+          </button>
+        </div>
         <p id="msg" class="msg" role="alert"></p>
         <button id="enviar" class="btn" type="submit">Entrar</button>
       </form>

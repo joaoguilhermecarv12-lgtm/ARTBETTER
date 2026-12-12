@@ -386,3 +386,13 @@ html.grain-disabled .grain{display:none}
 .watched-context-menu{position:absolute;top:46px;right:10px;z-index:50;min-width:224px;padding:6px;border-radius:14px;background:var(--glass-bg);backdrop-filter:blur(24px) saturate(185%);-webkit-backdrop-filter:blur(24px) saturate(185%);border:1px solid var(--glass-border);border-top-color:var(--glass-highlight);box-shadow:inset 0 1px 1px var(--glass-highlight),0 20px 44px rgba(0,0,0,.72)}
 .watched-menu-item{width:100%;display:block;padding:10px 12px;border-radius:9px;text-align:left;color:var(--text-main);font-size:13px}.watched-menu-item:hover{background:var(--accent-soft)}.watched-menu-item.danger{color:#F87171}[data-theme="light"] .watched-menu-item.danger{color:#DC2626}.menu-divider{height:1px;margin:5px;background:var(--glass-border)}
 .related-section{margin:20px 0}.related-track{display:flex;gap:12px;overflow:auto}.related-card{flex:0 0 132px;border-radius:10px;overflow:hidden;background:var(--glass-bg)}.related-card img{width:100%;aspect-ratio:2/3;object-fit:cover}.related-card span{display:block;padding:8px}.movie-play{grid-column:1/-1;width:100%;padding:16px}
+
+/* ---------- Servidores agrupados por idioma e status ---------- */
+.source-actions{display:flex;gap:8px;margin:6px 0 4px}
+.src-group h4{display:flex;align-items:baseline;gap:8px;margin:12px 0 6px;font:700 13px/20px 'Plus Jakarta Sans',sans-serif;color:var(--text-main)}
+.src-group h4 small{font-weight:400;color:var(--text-muted)}
+.src.st-falhou{opacity:.6}
+.src-state{border-color:var(--outline)}
+.src.st-ok .src-state{color:#10b981;border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.14)}
+.src.st-falhou .src-state{color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}
+.src.st-tentando .src-state{color:var(--accent-text);border-color:var(--accent-text)}

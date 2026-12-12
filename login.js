@@ -116,7 +116,18 @@ function iniciarCooldownReenvio(segundos = 60) {
   }, 1000);
 }
 
-function mostrarEtapaCodigo(dados) {
+function setSenhaVisivel(visivel) {
+  const input = $("#senha"), botao = $("#pw-toggle");
+  input.type = visivel ? "text" : "password";
+  botao.setAttribute("aria-label", visivel ? "Ocultar senha" : "Mostrar senha");
+  botao.setAttribute("aria-pressed", String(visivel));
+}
+$("#pw-toggle").addEventListener("click", () => {
+  setSenhaVisivel($("#senha").type === "password");
+  $("#senha").focus();
+});
+
+function mostrarEtapaCodigo(dados, codigoDev) {
   cadastroPendente = dados;
   $("#form").hidden = true;
   $("#modo-tabs").hidden = true;
@@ -124,9 +135,13 @@ function mostrarEtapaCodigo(dados) {
   $("#google-bloco").hidden = true;
   $("#form-codigo").hidden = false;
   $("#titulo").textContent = "Confirme seu e-mail";
-  $("#verify-desc").innerHTML = `Enviamos um código de 6 dígitos para <strong>${dados.email}</strong>. Digite abaixo para validar seu Gmail.`;
+  const desc = $("#verify-desc");
+  desc.replaceChildren();
+  const forte = document.createElement("strong");
+  forte.textContent = dados.email;
+  desc.append(codigoDev ? "Modo de teste: o servidor ainda não tem um provedor de e-mail configurado. Use o código abaixo para validar " : "Enviamos um código de 6 dígitos para ", forte, codigoDev ? "." : ". Digite abaixo para validar seu Gmail.");
   $("#codigo").value = "";
-  msgCodigo("");
+  msgCodigo(codigoDev ? `Seu código de verificação: ${codigoDev}` : "", codigoDev ? "info" : undefined);
   iniciarCooldownReenvio(60);
   setTimeout(() => $("#codigo").focus(), 50);
 }
@@ -158,6 +173,7 @@ function setIdentificador(tipo) {
 
 function setModo(m, { preservarMensagem = false } = {}) {
   modo = m;
+  setSenhaVisivel(false);
   voltarParaFormulario(preservarMensagem);
   document.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.modo === m));
   const criar = m === "criar";
@@ -245,10 +261,7 @@ async function solicitarCodigoCadastro({ nome, email, senha }) {
   const lento = setTimeout(() => msg("Enviando código de verificação para seu e-mail...", "info"), 3000);
   try {
     const res = await requisicao("/api/auth/registro/solicitar-codigo", { nome, email, senha });
-    mostrarEtapaCodigo({ nome, email, senha });
-    if (res?.codigo_dev) {
-      msgCodigo(`Modo de teste ativo: seu código é ${res.codigo_dev}`, "info");
-    }
+    mostrarEtapaCodigo({ nome, email, senha }, res?.codigo_dev);
   } catch (e) {
     msg(
       e?.name === "AbortError"
@@ -331,7 +344,7 @@ $("#reenviar-codigo").addEventListener("click", async () => {
     iniciarCooldownReenvio(60);
     msgCodigo(
       res?.codigo_dev
-        ? `Novo código (modo teste): ${res.codigo_dev}`
+        ? `Novo código de verificação: ${res.codigo_dev}`
         : "Novo código enviado! Confira sua caixa de entrada e o spam.",
       "ok"
     );

@@ -23,3 +23,18 @@ from email_verification import auth_verificacao_bp, init_verificacao_db
 init_verificacao_db()
 app.register_blueprint(auth_verificacao_bp)
 ```
+
+## Player: servidores, proxy HTTPS e idioma
+
+- `backend/playback.py` (novo) adiciona `/api/fontes/...`, `/api/proxy-sign` e `/api/proxy-stream`. Para ativar, em `backend/app.py`:
+  ```python
+  from playback import playback_bp
+  app.register_blueprint(playback_bp)
+  ```
+- Fontes dubladas: configure `PT_ADDON_URL`, `PLAYER1_ADDON_URL` e/ou `PLAYER2_ADDON_URL` no Render (addon Stremio compatível). Nenhum addon é incluído por padrão.
+- O proxy só aceita URLs assinadas pelo backend (HMAC com `SECRET_KEY`) e bloqueia IPs privados. `/api/proxy-sign` exige o token de login; `PROXY_SIGN_REQUIRE_AUTH=0` desativa essa exigência (não recomendado).
+- Os embeds rodam em `<iframe sandbox>` sem pop-ups. Se um servidor falhar ou não responder em 15 s, o app passa sozinho ao próximo.
+
+## Cadastro sem provedor de e-mail
+
+Defina `ALLOW_DEV_OTP=true` no Render para o backend devolver `codigo_dev`, que a tela de login exibe. Sem provedor configurado (Brevo, Resend ou SMTP), isso deve ficar ativo por padrão no `backend/email_verification.py`.
