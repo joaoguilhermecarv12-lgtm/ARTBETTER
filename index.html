@@ -81,7 +81,12 @@
         <p class="hint" id="hint"></p>
 
         <div class="stream-toolbar">
-          <div class="filters" id="m-filters">
+          <div class="player-switch" id="playerSwitch" role="group" aria-label="Escolher player">
+            <button type="button" class="chip stream-chip active" data-player="1">Player 1 · PT-BR<small></small></button>
+            <button type="button" class="chip stream-chip" data-player="2">Player 2 · Legendado<small></small></button>
+            <button type="button" class="chip stream-chip" data-player="3">Player 3 · Alternativo<small></small></button>
+          </div>
+          <div class="filters" id="m-filters" hidden>
             <button class="chip stream-chip active" data-f="todos">Todas</button>
             <button class="chip stream-chip" data-f="Dublado">Dublado PT-BR</button>
             <button class="chip stream-chip" data-f="Legendado">Legendado</button>

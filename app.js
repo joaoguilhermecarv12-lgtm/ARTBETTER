@@ -762,26 +762,29 @@ function renderEps() {
     .join("");
 }
 
-const EMBEDS = [
-  { nome: "Servidor 1 · VidSrc", tv: (id, s, e) => `https://vidsrc.cc/v2/embed/tv/${id}/${s}/${e}`, movie: (id) => `https://vidsrc.cc/v2/embed/movie/${id}`, idioma: "Legendado" },
-  { nome: "Servidor 2 · VidSrc (legenda PT)", tv: (id, s, e) => `https://vidsrc.xyz/embed/tv?tmdb=${id}&season=${s}&episode=${e}&ds_lang=pt`, movie: (id) => `https://vidsrc.xyz/embed/movie?tmdb=${id}&ds_lang=pt`, idioma: "Legendado" },
-  { nome: "Servidor 3 · Embed.su", tv: (id, s, e) => `https://embed.su/embed/tv/${id}/${s}/${e}`, movie: (id) => `https://embed.su/embed/movie/${id}`, idioma: "Legendado" },
-  { nome: "Servidor 4 · AutoEmbed", tv: (id, s, e) => `https://autoembed.co/tv/tmdb/${id}-${s}-${e}`, movie: (id) => `https://autoembed.co/movie/tmdb/${id}`, idioma: "Legendado" },
-];
-
 function buildFallbackStreams(item, t, e) {
   const filme = item.media_type === "movie";
   const id = encodeURIComponent(String(item.tmdb_id));
-  return EMBEDS.map((em) => ({
-    nome: em.nome,
-    titulo: filme ? `${item.titulo} · Filme Completo` : `${item.titulo} · T${t}:E${pad2(e)}`,
-    descricao: "Embed HTTPS sem pop-ups",
-    url: filme ? em.movie(id) : em.tv(id, t, e),
-    player: 2,
-    tipo: "embed",
-    qualidade: "HD",
-    idioma: em.idioma,
-  }));
+  const imdb = item.imdb_id ? encodeURIComponent(String(item.imdb_id)) : "";
+  const titulo = filme ? `${item.titulo} · Filme Completo` : `${item.titulo} · T${t}:E${pad2(e)}`;
+  const nova = (grupo, nome, url, idioma) => ({ grupo, player: grupo, nome, titulo, descricao: "Embed HTTPS sem pop-ups", url, tipo: "embed", qualidade: "HD", idioma });
+  const lista = [];
+  if (filme) {
+    if (imdb) {
+      lista.push(nova(1, "Player 1 · SuperFlix (PT-BR)", `https://superflixapi.dev/filme/${imdb}`, "Dublado"));
+      lista.push(nova(1, "Player 1 · WarezCDN (PT-BR)", `https://embed.warezcdn.link/filme/${imdb}`, "Dublado"));
+    }
+    lista.push(nova(2, "Player 2 · VidSrc HD", `https://vidsrc.cc/v2/embed/movie/${id}`, "Legendado"));
+    lista.push(nova(3, "Player 3 · Embed.su", `https://embed.su/embed/movie/${id}`, "Legendado"));
+    lista.push(nova(3, "Player 3 · AutoEmbed", `https://player.autoembed.cc/embed/movie/${id}`, "Legendado"));
+  } else {
+    lista.push(nova(1, "Player 1 · SuperFlix (PT-BR)", `https://superflixapi.dev/serie/${id}/${t}/${e}`, "Dublado"));
+    if (imdb) lista.push(nova(1, "Player 1 · WarezCDN (PT-BR)", `https://embed.warezcdn.link/serie/${imdb}/${t}/${e}`, "Dublado"));
+    lista.push(nova(2, "Player 2 · VidSrc HD", `https://vidsrc.cc/v2/embed/tv/${id}/${t}/${e}`, "Legendado"));
+    lista.push(nova(3, "Player 3 · Embed.su", `https://embed.su/embed/tv/${id}/${t}/${e}`, "Legendado"));
+    lista.push(nova(3, "Player 3 · AutoEmbed", `https://player.autoembed.cc/embed/tv/${id}/${t}/${e}`, "Legendado"));
+  }
+  return lista;
 }
 
 async function playEpisode(t, e, autoPlay = true) {
@@ -839,6 +842,7 @@ async function playEpisode(t, e, autoPlay = true) {
     $("#m-status").textContent = "Não foi possível obter fontes. Confira se o backend está online e o ADDON_URL configurado.";
     return;
   }
+  if (!sources.some((s) => grupoFonte(s) === playerAtivo)) playerAtivo = [1, 2, 3].find((p) => sources.some((s) => grupoFonte(s) === p)) || playerAtivo;
   renderSources(autoPlay);
 }
 
@@ -850,49 +854,59 @@ function idiomaFonte(stream) {
 
 /* ---------- Servidores, proxy HTTPS e fallback automático ---------- */
 const SANDBOX_EMBED = "allow-scripts allow-same-origin allow-forms allow-presentation";
-let playToken = 0, videoFalha = null, fonteAtual = -1, statusFonte = {}, timerFonte = null;
+let playerAtivo = 1, playToken = 0, videoFalha = null, fonteAtual = -1, statusFonte = {}, timerFonte = null;
 
 const ehP2P = (s) => s.tipo === "p2p" || Boolean(s.infoHash);
 const ehEmbed = (s) => {
   if (ehP2P(s)) return false;
   const url = String(s.url || "");
   const direto = s.tipo === "hls" || s.tipo === "mp4" || s.tipo === "direto" || /\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(url);
-  return s.tipo === "embed" || Number(s.player) === 2 || !direto;
+  return s.tipo === "embed" || !direto;
 };
 const tipoFonte = (s) => (ehP2P(s) ? "P2P" : ehEmbed(s) ? "EMBED" : "DIRETO");
 const prioridadeFonte = (s) => (ehP2P(s) ? 2 : ehEmbed(s) ? 1 : 0);
 
-const visiveis = () =>
-  sources.map((s, i) => ({ s, i }))
-    .filter((x) => filtro === "todos" || idiomaFonte(x.s) === filtro)
-    .sort((a, b) => prioridadeFonte(a.s) - prioridadeFonte(b.s)
-      || (idiomaFonte(a.s) === "Dublado" ? 0 : 1) - (idiomaFonte(b.s) === "Dublado" ? 0 : 1));
+const NOMES_PLAYER = { 1: "Player 1 · PT-BR", 2: "Player 2 · Legendado", 3: "Player 3 · Alternativo" };
+const grupoFonte = (s) => {
+  const g = Number(s.grupo);
+  if (g >= 1 && g <= 3) return g;
+  if (idiomaFonte(s) === "Dublado") return 1;
+  return ehEmbed(s) ? 3 : 2;
+};
+const fontesDoPlayer = (p) =>
+  sources.map((s, i) => ({ s, i })).filter((x) => grupoFonte(x.s) === p)
+    .sort((a, b) => prioridadeFonte(a.s) - prioridadeFonte(b.s));
+const visiveis = () => fontesDoPlayer(playerAtivo).filter((x) => filtro === "todos" || idiomaFonte(x.s) === filtro);
+
+function syncPlayerButtons() {
+  $$("#playerSwitch [data-player]").forEach((b) => {
+    const p = Number(b.dataset.player);
+    b.classList.toggle("active", p === playerAtivo);
+    b.querySelector("small").textContent = sources.length ? `(${sources.filter((s) => grupoFonte(s) === p).length})` : "";
+  });
+}
 
 function pintarFontes() {
   const v = visiveis();
-  const grupos = [["Dublado", "Dublado (PT-BR)"], ["Legendado", "Legendado"]];
-  $("#m-sources").innerHTML = grupos.map(([chave, titulo]) => {
-    const itens = v.filter((x) => idiomaFonte(x.s) === chave);
-    if (!itens.length) return "";
-    return `<div class="src-group"><h4>${titulo} <small>${itens.length} servidor(es)</small></h4>${itens.map(({ s, i }) => {
-      const st = statusFonte[i] || "";
-      const rotulo = { ok: "TOCANDO", tentando: "TENTANDO…", falhou: "FALHOU" }[st] || "";
-      return `<button type="button" class="src${i === fonteAtual ? " active" : ""}${st ? ` st-${st}` : ""}" data-src="${i}">
-        <span class="badge ${ehP2P(s) ? "" : "sim"}">${tipoFonte(s)}</span>
-        <span class="badge">${esc(s.qualidade || "HD")}</span>
-        <span class="txt">${esc(s.nome || s.titulo || s.descricao || "Fonte de vídeo")}</span>
-        ${rotulo ? `<span class="badge src-state">${rotulo}</span>` : ""}
-      </button>`;
-    }).join("")}</div>`;
-  }).join("");
+  $("#m-sources").innerHTML = v.length ? `<div class="src-group"><h4>${NOMES_PLAYER[playerAtivo]} <small>${v.length} servidor(es)</small></h4>${v.map(({ s, i }) => {
+    const st = statusFonte[i] || "";
+    const rotulo = { ok: "TOCANDO", tentando: "TENTANDO…", falhou: "FALHOU" }[st] || "";
+    return `<button type="button" class="src${i === fonteAtual ? " active" : ""}${st ? ` st-${st}` : ""}" data-src="${i}">
+      <span class="badge ${ehP2P(s) ? "" : "sim"}">${tipoFonte(s)}</span>
+      <span class="badge">${esc(idiomaFonte(s).toUpperCase())}</span>
+      <span class="badge">${esc(s.qualidade || "HD")}</span>
+      <span class="txt">${esc(s.nome || s.titulo || s.descricao || "Fonte de vídeo")}</span>
+      ${rotulo ? `<span class="badge src-state">${rotulo}</span>` : ""}
+    </button>`;
+  }).join("")}</div>` : "";
 }
 
 function renderSources(auto) {
-  $$("#m-filters .chip").forEach((c) => c.classList.toggle("active", c.dataset.f === filtro));
+  syncPlayerButtons();
   const v = visiveis();
   $("#m-status").textContent = v.length
-    ? `${v.length} servidor(es) para ${cur?.media_type === "movie" ? "Filme" : `T${now.t} E${String(now.e).padStart(2, "0")}`}`
-    : "Nenhuma fonte encontrada com este filtro.";
+    ? `${NOMES_PLAYER[playerAtivo]} · ${v.length} servidor(es) para ${cur?.media_type === "movie" ? "Filme" : `T${now.t} E${String(now.e).padStart(2, "0")}`}`
+    : "Nenhum servidor neste player. Escolha outro player.";
   pintarFontes();
   if (auto && v.length) playSource(v[0].i);
 }
@@ -915,18 +929,20 @@ function stopMedia() {
 
 function proximaFonte(motivo) {
   clearTimeout(timerFonte);
-  const idiomaAtual = fonteAtual >= 0 && sources[fonteAtual] ? idiomaFonte(sources[fonteAtual]) : null;
   if (fonteAtual >= 0) statusFonte[fonteAtual] = "falhou";
-  const fila = visiveis().map((x) => x.i).filter((i) => statusFonte[i] !== "falhou" && i !== fonteAtual);
-  const mesmo = fila.filter((i) => idiomaFonte(sources[i]) === idiomaAtual);
-  const prox = (mesmo.length ? mesmo : fila)[0];
-  if (prox == null) {
-    stopMedia();
-    pintarFontes();
-    setHint(`${motivo} Nenhum outro servidor neste filtro: escolha “Todas”, outro idioma ou outro episódio.`);
+  const ordem = [playerAtivo, ...[1, 2, 3].filter((p) => p !== playerAtivo)];
+  for (const p of ordem) {
+    const prox = fontesDoPlayer(p).find((x) => statusFonte[x.i] !== "falhou" && x.i !== fonteAtual);
+    if (!prox) continue;
+    const trocou = p !== playerAtivo;
+    playerAtivo = p;
+    syncPlayerButtons();
+    playSource(prox.i, { hint: `${motivo} ${trocou ? `Trocando para o ${NOMES_PLAYER[p]}…` : "Tentando o próximo servidor…"}` });
     return;
   }
-  playSource(prox, { hint: `${motivo} Tentando o próximo servidor…` });
+  stopMedia();
+  pintarFontes();
+  setHint(`${motivo} Todos os servidores falharam. Tente outro episódio ou volte mais tarde.`);
 }
 
 async function urlViaProxy(s) {
@@ -1063,6 +1079,12 @@ video.addEventListener("loadeddata", () => clearTimeout(timerFonte));
 video.addEventListener("error", () => {
   if (!video.getAttribute("src") || typeof videoFalha !== "function") return;
   videoFalha(video.src.startsWith("http://127.0.0.1") ? "Stremio Desktop não encontrado. Abra o aplicativo." : "Erro ao reproduzir esta fonte.");
+});
+$("#playerSwitch").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-player]");
+  if (!b) return;
+  playerAtivo = Number(b.dataset.player);
+  renderSources(sources.length > 0);
 });
 $("#m-next-source").addEventListener("click", () => {
   if (!sources.length) return;

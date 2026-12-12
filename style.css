@@ -396,3 +396,9 @@ html.grain-disabled .grain{display:none}
 .src.st-ok .src-state{color:#10b981;border-color:rgba(16,185,129,.5);background:rgba(16,185,129,.14)}
 .src.st-falhou .src-state{color:#ef4444;border-color:rgba(239,68,68,.5);background:rgba(239,68,68,.12)}
 .src.st-tentando .src-state{color:var(--accent-text);border-color:var(--accent-text)}
+
+/* ---------- Seletor dos 3 players ---------- */
+.player-switch{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.player-switch .chip small{margin-left:4px;font-weight:400;opacity:.75}
+.filters[hidden]{display:none}
+@media (max-width:768px){.player-switch .chip{flex:1 1 100%}}

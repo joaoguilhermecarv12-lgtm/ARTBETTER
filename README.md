@@ -31,7 +31,7 @@ app.register_blueprint(auth_verificacao_bp)
   from playback import playback_bp
   app.register_blueprint(playback_bp)
   ```
-- Fontes dubladas: configure `PT_ADDON_URL`, `PLAYER1_ADDON_URL` e/ou `PLAYER2_ADDON_URL` no Render (addon Stremio compatível). Nenhum addon é incluído por padrão.
+- Fontes dubladas: configure `PLAYER1_ADDON_URL` (padrão: webstreamr.hayd.uk), `PT_ADDON_URL`, `PLAYER2_ADDON_URL` e/ou `PLAYER3_ADDON_URL` no Render (addon Stremio compatível). Nenhum addon é incluído por padrão.
 - O proxy só aceita URLs assinadas pelo backend (HMAC com `SECRET_KEY`) e bloqueia IPs privados. `/api/proxy-sign` exige o token de login; `PROXY_SIGN_REQUIRE_AUTH=0` desativa essa exigência (não recomendado).
 - Os embeds rodam em `<iframe sandbox>` sem pop-ups. Se um servidor falhar ou não responder em 15 s, o app passa sozinho ao próximo.
 
