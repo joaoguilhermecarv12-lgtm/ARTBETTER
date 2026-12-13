@@ -26,7 +26,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from email_verification import auth_verificacao_bp, init_verificacao_db
 from playback import playback_bp, url_proxy
-from player_sources import streams_para_episodio
+from player_sources import addon_health_status, streams_para_episodio_com_diagnostico
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 768 * 1024
@@ -89,6 +89,13 @@ def init_db():
                 )
                 """
             )
+            cur.execute("ALTER TABLE progresso_assistido ADD COLUMN IF NOT EXISTS user_key TEXT NOT NULL DEFAULT 'default'")
+            cur.execute("ALTER TABLE progresso_assistido ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'tv'")
+            cur.execute("ALTER TABLE progresso_assistido ADD COLUMN IF NOT EXISTS payload_json TEXT NOT NULL DEFAULT '{}'")
+            cur.execute("ALTER TABLE progresso_assistido ADD COLUMN IF NOT EXISTS atualizado_em TEXT NOT NULL DEFAULT ''")
+            cur.execute("ALTER TABLE lista_favoritos ADD COLUMN IF NOT EXISTS user_key TEXT NOT NULL DEFAULT 'default'")
+            cur.execute("ALTER TABLE lista_favoritos ADD COLUMN IF NOT EXISTS media_type TEXT NOT NULL DEFAULT 'tv'")
+            cur.execute("ALTER TABLE lista_favoritos ADD COLUMN IF NOT EXISTS payload_json TEXT NOT NULL DEFAULT '{}'")
             cur.execute(
                 """
                 CREATE TABLE IF NOT EXISTS avaliacoes (
